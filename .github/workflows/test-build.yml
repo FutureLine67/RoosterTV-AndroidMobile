@@ -47,8 +47,9 @@ jobs:
             'DEVICE_LOGIN_WEB_BASE_URL=https://roostertv-api.nolanslab.cc/link' > local.properties
           cp local.properties local.dev.properties
           chmod +x gradlew
-          sed -i -E 's/^org\.gradle\.jvmargs=.*/org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8/; s/^kotlin\.daemon\.jvmargs=.*/kotlin.daemon.jvmargs=-Xmx2g/' gradle.properties
-          ./gradlew :androidApp:assembleFullDebug -Pnuvio.app.testBuild=true --no-daemon --max-workers=2
+          # The shared Compose sources need more heap than the Gradle coordinator.
+          sed -i -E 's/^org\.gradle\.jvmargs=.*/org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8/; s/^kotlin\.daemon\.jvmargs=.*/kotlin.daemon.jvmargs=-Xmx5g/' gradle.properties
+          ./gradlew :androidApp:assembleFullDebug -Pnuvio.app.testBuild=true --no-daemon --no-parallel --max-workers=1
       - uses: actions/upload-artifact@v4
         with:
           name: RoosterTV-AndroidMobile-test
