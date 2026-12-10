@@ -31,6 +31,7 @@ data class AppUpdate(
     val assetSizeBytes: Long?,
     /** Expected SHA-256 of the APK (lower-case hex), or null when the source doesn't say. */
     val sha256: String? = null,
+    val versionCode: Long? = null,
 )
 
 data class AppUpdaterUiState(
@@ -114,7 +115,8 @@ class AppUpdaterController internal constructor(
             if (channel != preferences.channel.value) return@launch
 
             result.onSuccess { update ->
-                val remoteNewer = VersionUtils.isRemoteNewer(update.tag, AppVersionConfig.VERSION_NAME)
+                val remoteNewer = update.versionCode?.let { it > AppVersionConfig.VERSION_CODE.toLong() }
+                    ?: VersionUtils.isRemoteNewer(update.tag, AppVersionConfig.VERSION_NAME)
                 val ignored = ignoredTag != null && ignoredTag == update.tag
                 val shouldShowDialog = remoteNewer && (force || !ignored)
 

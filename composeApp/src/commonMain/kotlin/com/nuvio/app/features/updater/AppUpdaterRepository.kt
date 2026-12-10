@@ -46,6 +46,15 @@ internal data class TestBuildApkDto(
     val url: String? = null,
 )
 
+@Serializable
+internal data class RoosterReleaseDto(
+    val versionName: String,
+    val versionCode: Long,
+    val packageName: String,
+    val size: Long,
+    val sha256: String,
+)
+
 internal class NoChannelReleaseException : IllegalStateException()
 
 internal object AppUpdaterRepository {
@@ -55,7 +64,32 @@ internal object AppUpdaterRepository {
     }
 
     suspend fun getLatestChannelUpdate(channel: UpdateChannel): Result<AppUpdate> =
-        if (UpdateConfig.IS_TEST_BUILD) getLatestTestUpdate() else getLatestGitHubUpdate(channel)
+        if (UpdateConfig.IS_TEST_BUILD) getLatestTestUpdate() else getLatestRoosterUpdate()
+
+    private suspend fun getLatestRoosterUpdate(): Result<AppUpdate> = runCatching {
+        val base = "https://roostertv.nolanslab.cc/downloads/mobile/"
+        val response = httpRequestRaw("GET", "${base}latest.json", mapOf("Accept" to "application/json"), "")
+        currentCoroutineContext().ensureActive()
+        if (response.status == 404) throw NoChannelReleaseException()
+        check(response.status in 200..299) { "RoosterTV update check failed (${response.status})" }
+        val release = json.decodeFromString<RoosterReleaseDto>(response.body)
+        val hash = UpdateChecksum.fromDigest(release.sha256) ?: error("Invalid APK digest")
+        check(release.packageName == "com.nuvio.livetv.mobile" && release.versionName.isNotBlank() &&
+            '#' !in release.versionName && release.versionCode > 0 && release.size > 0) {
+            "Invalid RoosterTV mobile release"
+        }
+        AppUpdate(
+            tag = "${release.versionName}#${release.versionCode}",
+            title = release.versionName,
+            notes = "",
+            releaseUrl = null,
+            assetName = "roostertv-mobile-${release.versionCode}.apk",
+            assetUrl = "$base$hash.apk",
+            assetSizeBytes = release.size,
+            sha256 = hash,
+            versionCode = release.versionCode,
+        )
+    }
 
     /** The test app asks the private test service (tester key) instead of GitHub. */
     private suspend fun getLatestTestUpdate(): Result<AppUpdate> = runCatching {
@@ -95,25 +129,6 @@ internal object AppUpdaterRepository {
             assetSizeBytes = apk.size,
             sha256 = UpdateChecksum.fromDigest(apk.sha256),
         )
-    }
-
-    private suspend fun getLatestGitHubUpdate(channel: UpdateChannel): Result<AppUpdate> = runCatching {
-        val response = httpRequestRaw(
-            method = "GET",
-            url = "https://api.github.com/repos/homelessbrian/NuvioPlusIPTV-Mobile/${releasePath(channel)}",
-            headers = mapOf(
-                "Accept" to "application/vnd.github+json",
-                "User-Agent" to "NuvioMobile",
-            ),
-            body = "",
-        )
-        currentCoroutineContext().ensureActive()
-        if (response.status == 404) throw NoChannelReleaseException()
-        if (response.status !in 200..299) {
-            error(getString(Res.string.updates_github_api_error, response.status))
-        }
-        selectUpdate(response.body, channel, AppUpdaterPlatform.getSupportedAbis())
-            ?: throw NoChannelReleaseException()
     }
 
     internal fun releasePath(channel: UpdateChannel): String = when (channel) {
