@@ -125,6 +125,12 @@ object ProfileSettingsSync {
                 val result = SupabaseProvider.client.postgrest.rpc("sync_pull_profile_settings_blob", params)
                 if (ProfileRepository.activeProfileId != profileId) return@withLock false
                 val response = result.decodeList<SettingsBlobResponse>().firstOrNull()
+                // The server serves the account's active profile. Another profile's settings
+                // must never be applied over the profile this device just chose.
+                if (response != null && response.profileId > 0 && response.profileId != profileId) {
+                    log.d { "pull(profileId=$profileId) — account profile is ${response.profileId}; not applied" }
+                    return@withLock false
+                }
                 val remoteJson = response?.settingsJson
 
                 if (remoteJson == null) {
