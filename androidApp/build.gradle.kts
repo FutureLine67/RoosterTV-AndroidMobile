@@ -153,7 +153,7 @@ android {
 
     splits {
         abi {
-            isEnable = buildsReleaseApks && requestedTaskNames.none { it.contains("bundle", ignoreCase = true) }
+            isEnable = providers.gradleProperty("unsignedForLocalSigning").orNull != "true" && buildsReleaseApks && requestedTaskNames.none { it.contains("bundle", ignoreCase = true) }
             reset()
             include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
             isUniversalApk = providers.gradleProperty("releaseUniversalApk").orNull == "true"
@@ -171,7 +171,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "../composeApp/proguard-rules.pro",
             )
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (providers.gradleProperty("unsignedForLocalSigning").orNull == "true") null else signingConfigs.getByName("release")
             ndk {
                 debugSymbolLevel = "FULL"
             }
