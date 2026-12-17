@@ -54,6 +54,7 @@ import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -133,6 +134,7 @@ import nuvio.composeapp.generated.resources.livetv_on_demand
 import nuvio.composeapp.generated.resources.livetv_rec_record_now
 import nuvio.composeapp.generated.resources.livetv_rec_schedule
 import nuvio.composeapp.generated.resources.livetv_rec_stop
+import nuvio.composeapp.generated.resources.livetv_recent_remove
 import nuvio.composeapp.generated.resources.livetv_calendar
 import nuvio.composeapp.generated.resources.livetv_recordings
 import nuvio.composeapp.generated.resources.livetv_search_hint
@@ -409,7 +411,7 @@ fun LiveTvScreen(
                     item(key = "g:$id") {
                         GroupCard(section.group, section.channels, isCollapsed, playlistTag = if (playlistId == null && playlistChoices.size > 1) playlistNames[section.group.sourceId] else null,
                             onPickFavorites = if (id != ChannelGroup.FAVORITES && id != ChannelGroup.RECENT && section.channels.isNotEmpty()) ({ pickFavoritesFor = section }) else null,
-                            onLongClick = if (section.group.special) null else ({
+                            onLongClick = if (section.group.special && id != ChannelGroup.RECENT && id != ChannelGroup.FAVORITES) null else ({
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress); sheetGroup = section.group
                             })) {
                             if (section.group.locked) unlockGroup = section.group
@@ -461,7 +463,7 @@ fun LiveTvScreen(
     }
 
     sheetGroup?.let { g ->
-        GroupActionsSheet(g, onDismiss = { sheetGroup = null })
+        GroupActionsSheet(g, channels = state.sections.firstOrNull { it.group.id == g.id }?.channels.orEmpty(), onDismiss = { sheetGroup = null })
     }
 
     pickFavoritesFor?.let { sec ->
@@ -480,6 +482,11 @@ fun LiveTvScreen(
                 ?.takeIf { LiveTvCatchup.canWatchFromStart(channel, it, now) }
                 ?.let { program -> { onPlayCatchup(channel, program) } },
             extraRows = { close ->
+                if (sheetChannelGroupId == ChannelGroup.RECENT) {
+                    NuvioBottomSheetActionRow(title = stringResource(Res.string.livetv_recent_remove), icon = Icons.Filled.Delete, onClick = {
+                        close { LiveTvPreferences.removeRecent(channel.key) }
+                    })
+                }
                 val active = recordings.firstOrNull { it.channelKey == channel.key && it.isRecording }
                 if (active != null) {
                     NuvioBottomSheetActionRow(title = stringResource(Res.string.livetv_rec_stop), icon = Icons.Filled.Stop, onClick = { close { LiveTvRecorder.stop(active.id) } })
