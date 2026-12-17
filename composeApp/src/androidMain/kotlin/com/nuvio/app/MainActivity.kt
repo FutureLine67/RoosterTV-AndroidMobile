@@ -160,6 +160,7 @@ open class MainActivity : AppCompatActivity() {
             com.nuvio.app.features.livetv.record.RecordingOptimizationAwake()
             App()
         }
+        if (savedInstanceState == null && intent?.data == null) showRoosterOpening()
     }
 
     override fun onNewIntent(intent: Intent) {

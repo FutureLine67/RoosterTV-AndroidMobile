@@ -281,7 +281,7 @@ internal fun AppLoadingContent(
         ) {
             // "Nuvio + IPTV" in the theme's colours, and what the app does (as on the TV app).
             AppBrandWordmark(
-                contentDescription = "Nuvio + IPTV",
+                contentDescription = "Rooster TV",
                 iptv = true,
                 modifier = Modifier
                     .fillMaxWidth(0.72f)

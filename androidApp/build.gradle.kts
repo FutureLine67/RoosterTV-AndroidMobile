@@ -90,6 +90,7 @@ android {
             dimension = "distribution"
         }
         create("playstore") {
+            applicationId = "cc.nolanslab.roostertv.mobile"
             dimension = "distribution"
         }
     }
@@ -141,7 +142,7 @@ android {
 
     splits {
         abi {
-            isEnable = buildsReleaseApks
+            isEnable = buildsReleaseApks && requestedTaskNames.none { it.contains("bundle", ignoreCase = true) }
             reset()
             include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
             isUniversalApk = providers.gradleProperty("releaseUniversalApk").orNull == "true"
