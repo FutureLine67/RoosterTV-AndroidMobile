@@ -133,6 +133,14 @@ object ProfileRepository {
 
     suspend fun pullProfiles() {
         if (AuthRepository.state.value.isAnonymous) {
+            // Only the device-local guest receives a first profile automatically.
+            // Anonymous profiles are never sent to the account service.
+            if (_state.value.profiles.isEmpty()) {
+                applyPayloadsLocally(listOf(ProfilePushPayload(
+                    profileIndex = 1, name = "Guest", avatarColorHex = "#E24A39",
+                    usesPrimaryAddons = false,
+                )))
+            }
             if (!_state.value.isLoaded) {
                 _state.value = _state.value.copy(isLoaded = true)
             }
@@ -165,7 +173,6 @@ object ProfileRepository {
 
     fun selectProfile(profileIndex: Int) {
         activeProfileIndex = profileIndex
-        pushActiveProfileToAccount(profileIndex)
         CustomPosterUrlRepository.onProfileChanged()
         val selectedProfile = _state.value.profiles.find { it.profileIndex == profileIndex }
         _state.value = _state.value.copy(
@@ -206,25 +213,6 @@ object ProfileRepository {
         DownloadsRepository.onProfileChanged()
         ServerRepository.onProfileChanged()
         ProfileSettingsSync.onProfileChanged()
-    }
-
-    /**
-     * Tells the account which profile this device chose. The settings pull returns the
-     * account's active profile, so without this the next pull can belong to another profile.
-     */
-    private fun pushActiveProfileToAccount(profileIndex: Int) {
-        val authState = AuthRepository.state.value as? AuthState.Authenticated ?: return
-        if (authState.isAnonymous) return
-        scope.launch {
-            runCatching {
-                val params = buildJsonObject {
-                    put("p_profile_id", profileIndex)
-                }
-                SupabaseProvider.client.postgrest.rpc("set_active_profile", params)
-            }.onFailure { error ->
-                log.e(error) { "Failed to push active profile $profileIndex" }
-            }
-        }
     }
 
     suspend fun pushProfiles(profiles: List<ProfilePushPayload>) {
