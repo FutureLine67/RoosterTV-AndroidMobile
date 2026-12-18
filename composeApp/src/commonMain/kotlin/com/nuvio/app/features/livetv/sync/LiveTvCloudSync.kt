@@ -105,8 +105,7 @@ internal object LiveTvCloudSync {
     /** Only send sync requests to RoosterTV. */
     private fun isOfficialServer(): Boolean {
         val config = ServerConfigurationRepository.active.value
-        val host = config.backendUrl.substringAfter("://").substringBefore('/').substringBefore(':')
-        return host.equals("roostertv-api.nolanslab.cc", ignoreCase = true)
+        return !config.isCustom && config.backendUrl.trimEnd('/').equals("https://api.roostertv.app", ignoreCase = true)
     }
 
     // ------------------------------------------------------------------ start
@@ -726,7 +725,7 @@ internal object LiveTvCloudSync {
     }
 
     /** Our own small service (the livetv-cloud Worker), the same one the TV app uses. */
-    const val CLOUD_URL = "https://roostertv-api.nolanslab.cc/functions/v1/livetv-cloud"
+    const val CLOUD_URL = "https://api.roostertv.app/functions/v1/livetv-cloud"
     private const val UPDATED_TEXT = "Updated from your other device."
     private const val LOCAL_SETTINGS_TEXT = "Couldn't prepare this phone's Live TV settings for sync. Try again."
     private const val NETWORK_TEXT = "Couldn't reach sync. Will try again."

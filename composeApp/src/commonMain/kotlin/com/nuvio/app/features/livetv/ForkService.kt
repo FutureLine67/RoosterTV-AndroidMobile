@@ -8,7 +8,7 @@ import com.nuvio.app.features.updater.UpdateConfig
  * without the key keeps using the old addresses (/v1/ sync and the public nuvio-data files).
  */
 internal object ForkService {
-    const val URL = "https://roostertv-api.nolanslab.cc/functions/v1/livetv-cloud"
+    const val URL = "https://api.roostertv.app/functions/v1/livetv-cloud"
     const val HEADER = "X-App-Key"
 
     private const val PUBLIC_DATA = "https://raw.githubusercontent.com/homelessbrian/nuvio-data/main/"

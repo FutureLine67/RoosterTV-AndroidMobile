@@ -36,7 +36,7 @@ import nuvio.composeapp.generated.resources.updates_debug_test_description
 import nuvio.composeapp.generated.resources.updates_debug_test_title
 import org.jetbrains.compose.resources.stringResource
 
-private const val PRIVACY_POLICY_URL = "https://roostertv.nolanslab.cc/privacy.html"
+private const val PRIVACY_POLICY_URL = "https://roostertv.app/privacy"
 
 internal fun LazyListScope.aboutSettingsContent(
     isTablet: Boolean,

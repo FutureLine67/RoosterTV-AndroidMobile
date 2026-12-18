@@ -67,7 +67,7 @@ internal object AppUpdaterRepository {
         if (UpdateConfig.IS_TEST_BUILD) getLatestTestUpdate() else getLatestRoosterUpdate()
 
     private suspend fun getLatestRoosterUpdate(): Result<AppUpdate> = runCatching {
-        val base = "https://roostertv.nolanslab.cc/downloads/mobile/"
+        val base = "https://roostertv.app/downloads/mobile/"
         val response = httpRequestRaw("GET", "${base}latest.json", mapOf("Accept" to "application/json"), "")
         currentCoroutineContext().ensureActive()
         if (response.status == 404) throw NoChannelReleaseException()
