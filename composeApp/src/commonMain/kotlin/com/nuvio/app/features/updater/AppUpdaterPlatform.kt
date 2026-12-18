@@ -1,6 +1,7 @@
 package com.nuvio.app.features.updater
 
 expect object AppUpdaterPlatform {
+    val playStorePackage: String?
     val isSupported: Boolean
     val isDebugBuild: Boolean
 

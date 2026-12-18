@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.build.AppVersionConfig
+import com.nuvio.app.features.updater.AppUpdaterPlatform
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.rooster_about_nuvio
 import nuvio.composeapp.generated.resources.rooster_about_thanks
@@ -106,11 +107,14 @@ internal fun LazyListScope.aboutSettingsContent(
                 )
                 if (onCheckForUpdatesClick != null) {
                     SettingsGroupDivider(isTablet = isTablet)
-                    UpdateChannelSettingsRow(isTablet = isTablet)
-                    SettingsGroupDivider(isTablet = isTablet)
+                    if (AppUpdaterPlatform.playStorePackage == null) {
+                        UpdateChannelSettingsRow(isTablet = isTablet)
+                        SettingsGroupDivider(isTablet = isTablet)
+                    }
                     SettingsNavigationRow(
                         title = stringResource(Res.string.compose_settings_root_check_updates_title),
-                        description = stringResource(Res.string.compose_settings_root_check_updates_description),
+                        description = if (AppUpdaterPlatform.playStorePackage != null) "Google Play"
+                            else stringResource(Res.string.compose_settings_root_check_updates_description),
                         icon = SettingsSearchTarget.CheckForUpdates.icon,
                         isTablet = isTablet,
                         onClick = onCheckForUpdatesClick,

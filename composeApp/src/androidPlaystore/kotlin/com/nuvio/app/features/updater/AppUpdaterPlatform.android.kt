@@ -6,6 +6,7 @@ import nuvio.composeapp.generated.resources.updates_not_available
 import org.jetbrains.compose.resources.getString
 
 actual object AppUpdaterPlatform {
+    actual val playStorePackage: String? = "cc.nolanslab.roostertv.mobile"
     actual val isSupported: Boolean = false
     actual val isDebugBuild: Boolean = false
 

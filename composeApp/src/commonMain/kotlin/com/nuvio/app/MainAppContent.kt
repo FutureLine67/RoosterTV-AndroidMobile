@@ -1231,6 +1231,17 @@ internal fun MainAppContent(
             }
         }
 
+        val checkForStoreUpdate: (() -> Unit)? = AppUpdaterPlatform.playStorePackage?.let { packageId ->
+            val openStore: () -> Unit = {
+                if (runCatching { uriHandler.openUri("market://details?id=$packageId") }.isFailure) {
+                    if (runCatching { uriHandler.openUri("https://play.google.com/store/apps/details?id=$packageId") }.isFailure) {
+                        NuvioToastController.show(failedOpenBrowserText)
+                    }
+                }
+            }
+            openStore
+        }
+
         fun openExternalStreamUrl(url: String): Boolean {
             val opened = runCatching {
                 uriHandler.openUri(url)
@@ -1900,7 +1911,7 @@ internal fun MainAppContent(
                                         )
                                     }
                                 } else {
-                                    null
+                                    checkForStoreUpdate
                                 },
                                 onTestUpdateBannerClick = if (
                                     AppFeaturePolicy.inAppUpdaterEnabled && AppUpdaterPlatform.isDebugBuild
@@ -2066,7 +2077,7 @@ internal fun MainAppContent(
                         collectionsTitle = collectionsTitle,
                         onCheckForUpdates = if (AppFeaturePolicy.inAppUpdaterEnabled) {
                             { appUpdaterController.checkForUpdates(force = true, showNoUpdateFeedback = true) }
-                        } else null,
+                        } else checkForStoreUpdate,
                         onTestUpdateBanner = if (
                             AppFeaturePolicy.inAppUpdaterEnabled && AppUpdaterPlatform.isDebugBuild
                         ) appUpdaterController::showDebugTestUpdate else null,
