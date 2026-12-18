@@ -79,6 +79,7 @@ import com.nuvio.app.features.watchprogress.ResumePromptStorage
 import com.nuvio.app.features.watchprogress.WatchProgressStorage
 
 open class MainActivity : AppCompatActivity() {
+    private var dismissOpening: Runnable? = null
     private var pipRemoteActionReceiver: PipRemoteActionReceiver? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -167,11 +168,15 @@ open class MainActivity : AppCompatActivity() {
             com.nuvio.app.features.livetv.record.RecordingOptimizationAwake()
             App()
         }
-        if (savedInstanceState == null && intent?.data == null) showRoosterOpening()
+        if (savedInstanceState == null && intent?.data == null && intent?.action == Intent.ACTION_MAIN) {
+            dismissOpening = showRoosterOpening()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        dismissOpening?.run()
+        dismissOpening = null
         setIntent(intent)
         handleIncomingAppIntent(intent)
     }

@@ -13,7 +13,15 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 
 /** Overlay the loading UI once while Compose and the profile store initialize. */
-internal fun ComponentActivity.showRoosterOpening() {
+internal fun ComponentActivity.showRoosterOpening(): Runnable? {
+    val enabled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        android.animation.ValueAnimator.areAnimatorsEnabled()
+    } else {
+        android.provider.Settings.Global.getFloat(
+            contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
+        ) > 0f
+    }
+    if (!enabled) return null
     val overlay = FrameLayout(this).apply {
         setBackgroundColor(Color.rgb(11, 13, 16))
         isClickable = true
@@ -54,4 +62,5 @@ internal fun ComponentActivity.showRoosterOpening() {
     movie.setOnClickListener { cleanup.run() }
     movie.setVideoURI(Uri.parse("android.resource://$packageName/${R.raw.rooster_tv_opening}"))
     movie.start()
+    return cleanup
 }
