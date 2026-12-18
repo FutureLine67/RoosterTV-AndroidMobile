@@ -175,39 +175,41 @@ internal object OnDemandRepository {
             // (people took it for the app reloading everything); a first import still shows it.
             quietImport = !force && last > 0L
             _status.value = OnDemandStatus(true, "Importing movies and series from ${pl.name}…", silent = quietImport)
-            var problem: String? = null
-            val t0 = LiveTvClock.nowMs()
-            if (pl.isStalker) {
-                runCatching { importStalker(pl, VodKind.MOVIE) }
-                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; problem = "Couldn't import movies from ${pl.name}: ${com.nuvio.app.features.livetv.stalker.StalkerGateway.safeUpdateError(it)}" }
-                runCatching { importStalker(pl, VodKind.SERIES) }
-                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; problem = "Couldn't import series from ${pl.name}: ${com.nuvio.app.features.livetv.stalker.StalkerGateway.safeUpdateError(it)}" }
-            } else if (pl.isXtream) {
-                // Movies and series import separately, so a problem with one keeps the other.
-                runCatching { importXtream(pl, VodKind.MOVIE) }
-                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; problem = "Couldn't import movies from ${pl.name}: ${it.message ?: "unknown error"}" }
-                runCatching { importXtream(pl, VodKind.SERIES) }
-                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; problem = "Couldn't import series from ${pl.name}: ${it.message ?: "unknown error"}" }
-            } else {
-                if (!pl.isM3u) problem = "Couldn't read movies and series from ${pl.name}: unsupported source"
-                else {
+            LiveTvRepository.catalogImport.withLock {
+                var problem: String? = null
+                val t0 = LiveTvClock.nowMs()
+                if (pl.isStalker) {
+                    runCatching { importStalker(pl, VodKind.MOVIE) }
+                        .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; problem = "Couldn't import movies from ${pl.name}: ${com.nuvio.app.features.livetv.stalker.StalkerGateway.safeUpdateError(it)}" }
+                    runCatching { importStalker(pl, VodKind.SERIES) }
+                        .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; problem = "Couldn't import series from ${pl.name}: ${com.nuvio.app.features.livetv.stalker.StalkerGateway.safeUpdateError(it)}" }
+                } else if (pl.isXtream) {
                     // Movies and series import separately, so a problem with one keeps the other.
-                    runCatching { importM3uSource(pl, VodKind.MOVIE) }
-                        .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; problem = "Couldn't read movies from ${pl.name}: ${it.message ?: "unknown error"}" }
-                    runCatching { importM3uSource(pl, VodKind.SERIES) }
-                        .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; problem = "Couldn't read series from ${pl.name}: ${it.message ?: "unknown error"}" }
+                    runCatching { importXtream(pl, VodKind.MOVIE) }
+                        .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; problem = "Couldn't import movies from ${pl.name}: ${it.message ?: "unknown error"}" }
+                    runCatching { importXtream(pl, VodKind.SERIES) }
+                        .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; problem = "Couldn't import series from ${pl.name}: ${it.message ?: "unknown error"}" }
+                } else {
+                    if (!pl.isM3u) problem = "Couldn't read movies and series from ${pl.name}: unsupported source"
+                    else {
+                        // Movies and series import separately, so a problem with one keeps the other.
+                        runCatching { importM3uSource(pl, VodKind.MOVIE) }
+                            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; problem = "Couldn't read movies from ${pl.name}: ${it.message ?: "unknown error"}" }
+                        runCatching { importM3uSource(pl, VodKind.SERIES) }
+                            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; problem = "Couldn't read series from ${pl.name}: ${it.message ?: "unknown error"}" }
+                    }
                 }
+                val p = problem
+                com.nuvio.app.features.livetv.model.LiveTvLoadReport.add(
+                    "On Demand \"${pl.name}\": imported in ${(LiveTvClock.nowMs() - t0) / 1000} s" + (p?.let { "; $it" } ?: "")
+                )
+                if (p != null) problemByPlaylist[pl.id] = p else problemByPlaylist.remove(pl.id)
+                // Success: next import in a day. Failure: try again in an hour, not on every start.
+                prefs.setOnDemandImportTime(pl.id, if (p == null) LiveTvClock.nowMs() else LiveTvClock.nowMs() - REFRESH_MS + 60 * 60 * 1000L)
+                runCatching { VodTitles.knownPrefixes = withContext(Dispatchers.Default) { OnDemandStore.learnPrefixes(pl.id) } }
+                // Titles in another language, marked again (an import writes changed titles afresh).
+                if (hideForeign) runCatching { withContext(Dispatchers.Default) { OnDemandStore.markForeign(pl.id) } }
             }
-            val p = problem
-            com.nuvio.app.features.livetv.model.LiveTvLoadReport.add(
-                "On Demand \"${pl.name}\": imported in ${(LiveTvClock.nowMs() - t0) / 1000} s" + (p?.let { "; $it" } ?: "")
-            )
-            if (p != null) problemByPlaylist[pl.id] = p else problemByPlaylist.remove(pl.id)
-            // Success: next import in a day. Failure: try again in an hour, not on every start.
-            prefs.setOnDemandImportTime(pl.id, if (p == null) LiveTvClock.nowMs() else LiveTvClock.nowMs() - REFRESH_MS + 60 * 60 * 1000L)
-            runCatching { VodTitles.knownPrefixes = withContext(Dispatchers.Default) { OnDemandStore.learnPrefixes(pl.id) } }
-            // Titles in another language, marked again (an import writes changed titles afresh).
-            if (hideForeign) runCatching { withContext(Dispatchers.Default) { OnDemandStore.markForeign(pl.id) } }
             _version.value++
         }
         if (hideForeign) startLanguageCheck()

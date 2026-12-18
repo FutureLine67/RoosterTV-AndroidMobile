@@ -19,7 +19,7 @@ internal object SharingStrings {
         SharingCategory.APPEARANCE -> Res.string.sharing_cat_appearance
         SharingCategory.RECORDINGS -> Res.string.sharing_cat_recordings
         SharingCategory.SERVICES -> Res.string.sharing_cat_services
-        SharingCategory.NETWORK -> Res.string.sharing_cat_network
+        SharingCategory.NETWORK -> if (com.nuvio.app.features.livetv.data.supportsVpnProfiles) Res.string.sharing_cat_network else Res.string.details_browse_kind_network
         SharingCategory.REMOTE -> Res.string.sharing_cat_remote
         SharingCategory.ADVANCED -> Res.string.sharing_cat_advanced
     }
@@ -34,7 +34,7 @@ internal object SharingStrings {
         SharingCategory.APPEARANCE -> Res.string.sharing_cat_short_appearance
         SharingCategory.RECORDINGS -> Res.string.sharing_cat_short_recordings
         SharingCategory.SERVICES -> Res.string.sharing_cat_short_services
-        SharingCategory.NETWORK -> Res.string.sharing_cat_short_network
+        SharingCategory.NETWORK -> if (com.nuvio.app.features.livetv.data.supportsVpnProfiles) Res.string.sharing_cat_short_network else Res.string.details_browse_kind_network
         SharingCategory.REMOTE -> Res.string.sharing_cat_short_remote
         SharingCategory.ADVANCED -> Res.string.sharing_cat_short_advanced
     }

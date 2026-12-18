@@ -150,7 +150,8 @@ internal fun LiveTvCloudSyncSection(isTablet: Boolean, inSharing: Boolean = fals
     val state by remember { LiveTvCloudSync.start(); LiveTvCloudSync.state }.collectAsStateWithLifecycle()
     var confirm by remember { mutableStateOf<CloudConfirm?>(null) }
     val partsRevision by SyncParts.revision.collectAsStateWithLifecycle()
-    val partOn = remember(partsRevision) { SyncPart.entries.associateWith { SyncParts.isOn(it) } }
+    val availableParts = remember { SyncPart.entries.filter { it != SyncPart.VPN || com.nuvio.app.features.livetv.data.supportsVpnProfiles } }
+    val partOn = remember(partsRevision) { availableParts.associateWith { SyncParts.isOn(it) } }
 
     // On Profiles & Sync the card above already names it.
     if (!inSharing) NuvioSectionLabel(
@@ -212,12 +213,12 @@ internal fun LiveTvCloudSyncSection(isTablet: Boolean, inSharing: Boolean = fals
                     SettingsGroupDivider(isTablet = isTablet)
                     SettingsNavigationRow(
                         title = stringResource(Res.string.sharing_choose_what_syncs),
-                        description = stringResource(Res.string.sharing_parts_on, SyncPart.entries.count { partOn[it] == true }, SyncPart.entries.size) +
+                        description = stringResource(Res.string.sharing_parts_on, availableParts.count { partOn[it] == true }, availableParts.size) +
                             " · " + stringResource(Res.string.sharing_choose_what_syncs_summary),
                         isTablet = isTablet,
                         onClick = { com.nuvio.app.features.sharing.SharingLaunch.pending.value = true },
                     )
-                } else SyncPart.entries.forEach { part ->
+                } else availableParts.forEach { part ->
                     SettingsGroupDivider(isTablet = isTablet)
                     SettingsSwitchRow(
                         title = syncPartLabel(part),

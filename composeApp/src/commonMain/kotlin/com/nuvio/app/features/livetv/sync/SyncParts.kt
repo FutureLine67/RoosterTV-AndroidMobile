@@ -109,7 +109,9 @@ internal object SyncParts {
         }
     }
 
-    fun isOn(part: SyncPart): Boolean = store.getBoolean(KEY + part.name, part.defaultOn)
+    fun isOn(part: SyncPart): Boolean =
+        (part != SyncPart.VPN || com.nuvio.app.features.livetv.data.supportsVpnProfiles) &&
+            store.getBoolean(KEY + part.name, part.defaultOn)
 
     fun explicitChoice(key:String):Boolean? {
         val part=partOf(key.removeSuffix("_all")) ?: return null

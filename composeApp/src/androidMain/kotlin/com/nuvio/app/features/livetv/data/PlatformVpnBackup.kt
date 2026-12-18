@@ -8,3 +8,5 @@ internal actual fun restoreVpnBackup(value: String): Boolean {
 internal actual fun observeVpnBackupChanges(onChange: () -> Unit) {
     com.nuvio.vpn.android.VpnPlaybackProtection.observeBackupChanges { onChange() }
 }
+
+internal actual val supportsVpnProfiles: Boolean = true

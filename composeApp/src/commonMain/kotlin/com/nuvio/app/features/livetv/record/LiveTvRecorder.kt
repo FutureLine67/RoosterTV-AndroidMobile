@@ -746,7 +746,7 @@ internal object LiveTvRecorder {
         } catch (e: CancellationException) {
             // Stopped by hand: finish below.
         } catch (e: Exception) {
-            problem = if (refresh != null) "The Stalker stream could not be recorded. Check the source and VPN settings." else e.message ?: "unknown error"
+            problem = if (refresh != null) "The Stalker stream could not be recorded. Check the source and ${if (com.nuvio.app.features.livetv.data.supportsVpnProfiles) "VPN" else "network"} settings." else e.message ?: "unknown error"
         } finally {
             withContext(NonCancellable) {
                 val document = RecordingDocumentCapturePlatform.finish(rec.dir)

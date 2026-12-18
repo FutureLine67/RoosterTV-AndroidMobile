@@ -48,7 +48,7 @@ internal object OnDemandPlayback {
     }
 
     fun resolutionError(failure: Throwable): String = if (com.nuvio.app.features.livetv.stalker.StalkerPlaybackSupport.isRestriction(failure.message))
-        failure.message.orEmpty() else "The provider could not open this title. Check the source and VPN settings."
+        failure.message.orEmpty() else "The provider could not open this title. Check the source and ${if (com.nuvio.app.features.livetv.data.supportsVpnProfiles) "VPN" else "network"} settings."
 
     /** A create_link result can expire; renew once before showing the normal player error. */
     suspend fun fallbackFor(url: String): LivePlayRequest? {

@@ -1029,7 +1029,7 @@ internal fun MainAppContent(
                             is com.nuvio.app.features.livetv.stalker.StalkerRoutingException,
                             is com.nuvio.app.features.livetv.stalker.StalkerRouteMismatchException,
                             is com.nuvio.app.features.livetv.data.AddonChannels.AddonLinkException -> failure.message.orEmpty()
-                            else -> "The provider could not open this channel. Check the source and VPN settings."
+                            else -> "The provider could not open this channel. Check the source and ${if (com.nuvio.app.features.livetv.data.supportsVpnProfiles) "VPN" else "network"} settings."
                         })
                     }
                 },
@@ -1119,7 +1119,7 @@ internal fun MainAppContent(
                         NuvioToastController.show(when (failure) {
                             is com.nuvio.app.features.livetv.stalker.StalkerRoutingException,
                             is com.nuvio.app.features.livetv.stalker.StalkerRouteMismatchException -> failure.message.orEmpty()
-                            else -> "The provider could not open this archive. Check the source and VPN settings."
+                            else -> "The provider could not open this archive. Check the source and ${if (com.nuvio.app.features.livetv.data.supportsVpnProfiles) "VPN" else "network"} settings."
                         })
                     }
                 },

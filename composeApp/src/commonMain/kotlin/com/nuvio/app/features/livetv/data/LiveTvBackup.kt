@@ -192,6 +192,7 @@ internal fun LiveTvPreferencesStore.exportForSync(): JsonObject {
         data["vpn_profiles_v1"] = buildJsonObject { put("t", "str"); put("v", native) }
     }
     data.putAll(com.nuvio.app.features.sharing.SharingPlatform.export())
+    if (!supportsVpnProfiles) data.remove("vpn_profiles_v1")
     com.nuvio.app.features.sharing.SharingTransactions.verify(sharingStamp)
     return JsonObject(data)
 }
@@ -210,7 +211,9 @@ internal fun LiveTvPreferencesStore.importFromSync(
 
     val sharingBackup=if(restoreDeviceSettings && com.nuvio.app.features.sharing.SharingPlatform.available) com.nuvio.app.features.sharing.SharingBackup.decode(data) else null
     sharingBackup?.second?.forEach { (key,value) -> com.nuvio.app.features.sharing.SharingTransfer.incoming(key,value,true) }
-    val portable = DeviceLocalSettingsBackup.forSync(data)
+    val portable = DeviceLocalSettingsBackup.forSync(
+        if (supportsVpnProfiles) data else JsonObject(data - "vpn_profiles_v1")
+    )
     // Validate before native VPN restore or any preference changes.
     UsenetBackupCompatibility.validate(data)
     portable.forEach { (key, entry) ->

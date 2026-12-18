@@ -579,9 +579,17 @@ kotlin {
                 kotlin.srcDir(fullCommonSourceDir)
             }
 
+            if (androidDistribution == "playstore") {
+                // These classes open the VPN editor, reference its services, or run its diagnostics.
+                kotlin.exclude("**/PlatformVpnProfilesRow.android.kt", "**/PlatformVpnBackup.kt",
+                    "**/VpnReportLines.kt", "**/PlaybackVpn.kt", "**/VpnByteBufferDataSources.kt",
+                    "**/OutsideVpn.kt")
+            }
             dependencies {
-                implementation(project(":vpn-android"))
-                implementation(project(":vpn-core"))
+                if (androidDistribution == "full") {
+                    implementation(project(":vpn-android"))
+                    implementation(project(":vpn-core"))
+                }
                 // Live TV: watching the TVs' recordings on a network folder (NAS / shared folder on a computer)
                 implementation(libs.smbj)
                 implementation(files(sherpaOnnxAar).builtBy(downloadAudioSyncRuntime))

@@ -9,12 +9,12 @@ internal enum class SharingCategory(val title: String) {
     PROFILES("Profiles & parental controls"), CHANNELS("Live TV & channels"), GUIDE("Guide & catch-up"),
     SPORTS("Sports"), ON_DEMAND("On Demand"), HOME("Home, menu & Calendar"), PLAYBACK("Playback"),
     APPEARANCE("Appearance & accessibility"), RECORDINGS("Recordings, downloads & storage"),
-    SERVICES("Accounts, addons & integrations"), NETWORK("VPN & network"), REMOTE("Remote & input"),
+    SERVICES("Accounts, addons & integrations"), NETWORK(if (com.nuvio.app.features.livetv.data.supportsVpnProfiles) "VPN & network" else "Network"), REMOTE("Remote & input"),
     ADVANCED("Updates, privacy & advanced");
     val headerTitle:String get()=when(this) {
         PROFILES->"Profiles";CHANNELS->"Channels";GUIDE->"Guide";SPORTS->"Sports";ON_DEMAND->"On Demand";
         HOME->"Home & menu";PLAYBACK->"Playback";APPEARANCE->"Appearance";RECORDINGS->"Recordings";
-        SERVICES->"Services";NETWORK->"VPN & network";REMOTE->"Remote buttons";ADVANCED->"Advanced"
+        SERVICES->"Services";NETWORK->title;REMOTE->"Remote buttons";ADVANCED->"Advanced"
     }
 }
 
