@@ -98,6 +98,9 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
     @get:Input
     abstract val appKey: Property<String>
 
+    @get:Input
+    abstract val connectBaseUrl: Property<String>
+
     @TaskAction
     fun generate() {
         val props = Properties()
@@ -252,6 +255,19 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |object AppVersionConfig {
                 |    const val VERSION_NAME = "${appVersionName.get()}"
                 |    const val VERSION_CODE = ${appVersionCode.get()}
+                |}
+                """.trimMargin()
+            )
+        }
+
+        outDir.resolve("com/nuvio/app/connect").apply {
+            mkdirs()
+            resolve("ConnectConfig.kt").writeText(
+                """
+                |package com.nuvio.app.connect
+                |
+                |object ConnectConfig {
+                |    const val BASE_URL = "${connectBaseUrl.get()}"
                 |}
                 """.trimMargin()
             )
@@ -419,6 +435,11 @@ val generateRuntimeConfigs = tasks.register<GenerateRuntimeConfigsTask>("generat
     testerKey.set(if (isTestBuild) runtimeConfigValue("LIVETV_TESTER_KEY") else "")
     // Our own builds carry the app key (secret LIVETV_APP_KEY) for cloud sync and the sports files.
     appKey.set(runtimeConfigValue("LIVETV_APP_KEY"))
+    // Optional Connect service override for staging and emulator tests; empty uses production.
+    connectBaseUrl.set(
+        (findProperty("connectBaseUrl") as String?)?.trim().orEmpty()
+            .ifBlank { runtimeConfigValue("CONNECT_BASE_URL") }
+    )
     sentryEnvironment.set(
         when {
             requestedGradleTasks.any { "benchmark" in it } -> "benchmark"

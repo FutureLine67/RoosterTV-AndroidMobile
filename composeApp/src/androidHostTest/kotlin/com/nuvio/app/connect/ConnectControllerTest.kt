@@ -1,5 +1,8 @@
 package com.nuvio.app.connect
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -51,6 +54,9 @@ private class FakeConnectApi : ConnectApi {
     )
     var waitSnapshots: ArrayDeque<ConnectSnapshot> = ArrayDeque()
     var stateQueue: ArrayDeque<ConnectSnapshot> = ArrayDeque()
+    var waitErrorOnce: Throwable? = null
+    var waitCancels: Boolean = false
+    var waitCalls = 0
     var commitResult = CommitResult(sessionId = "sess_1", itemId = "item_1", stateRevision = 8)
     var commitBodies = mutableListOf<JsonObject>()
     var commitError: Throwable? = null
@@ -156,7 +162,13 @@ private class FakeConnectApi : ConnectApi {
 
     override suspend fun waitState(token: String, body: JsonObject): StateResult {
         calls += "waitState"
+        waitCalls += 1
         lastTokenUsed = token
+        waitErrorOnce?.let { error ->
+            waitErrorOnce = null
+            throw error
+        }
+        if (waitCancels) awaitCancellation()
         val next = if (waitSnapshots.isNotEmpty()) waitSnapshots.removeFirst() else snapshot
         snapshot = next
         return StateResult(changed = true, snapshot = next)
@@ -186,9 +198,10 @@ class ConnectControllerTest {
         mediaSource: ConnectMediaSource? = null,
         confirmTimeoutMs: Long = 12_000L,
         confirmPollMs: Long = 250L,
+        scope: CoroutineScope? = null,
     ) = ConnectController(
         api = api,
-        scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob()),
+        scope = scope ?: kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob()),
         accountToken = { accountToken },
         signedIn = { signedIn },
         activeProfileId = { activeProfile },
@@ -231,6 +244,24 @@ class ConnectControllerTest {
         assertEquals(ConnectMode.Account, c.snapshot().mode)
         assertNull(c.snapshot().selectedReceiver)
         assertTrue(c.snapshot().guestLabel == null)
+    }
+
+    @Test
+    fun guestPairRestartsObserverAfterAuthFailure() = runTest {
+        val api = FakeConnectApi()
+        api.waitErrorOnce = ConnectApiException("AUTH_REQUIRED", "Sign in or pair again.")
+        api.waitCancels = true
+        val c = controller(api, scope = backgroundScope)
+        c.openSheet()
+        c.pairGuest("1234 5678")
+        runCurrent()
+        assertEquals(1, api.waitCalls)
+        assertNull(c.snapshot().lease)
+
+        // A new guest pairing must start the observer again after the auth failure stopped it.
+        c.pairGuest("1234 5678")
+        runCurrent()
+        assertEquals(2, api.waitCalls)
     }
 
     @Test

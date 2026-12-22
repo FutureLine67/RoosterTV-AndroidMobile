@@ -164,6 +164,8 @@ class ConnectController(
         val token = activeToken() ?: return
         val snapshot = api.state(token, receiver.receiverId, controllerId)
         applySnapshot(snapshot)
+        // A previous auth failure stops the observer; selecting a TV again restarts it.
+        startObserving()
     }
 
     suspend fun pairGuest(codeInput: String) {
@@ -209,6 +211,8 @@ class ConnectController(
         } catch (_: ConnectApiException) {
             // The grant is valid even if the first snapshot fetch fails; the next refresh retries.
         }
+        // A rejected previous guest token stops the observer; a fresh pair restarts it.
+        startObserving()
     }
 
     suspend fun waitForApproval(requestId: String, timeoutMs: Long = 20_000): OperationResult {
@@ -908,7 +912,8 @@ class ConnectController(
                     if (error.code == "AUTH_REQUIRED" || error.code == "EXPIRED" || error.code == "NOT_ALLOWED") {
                         if (_ui.value.mode == ConnectMode.Guest) clearGuestState()
                         _ui.update { it.copy(lease = null, error = error.message) }
-                        observeJob?.cancel()
+                        // Cancel only this observer job; a fresh pairing can already own observeJob.
+                        coroutineContext[Job]?.cancel()
                         return@launch
                     }
                     kotlinx.coroutines.delay(1_000L)

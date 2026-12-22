@@ -29,7 +29,10 @@ object ConnectRuntime {
 
     val controller: ConnectController by lazy {
         ConnectController(
-            api = HttpConnectApi(createApiHttpClient()),
+            api = HttpConnectApi(
+                createApiHttpClient(),
+                ConnectConfig.BASE_URL.ifBlank { HttpConnectApi.DEFAULT_BASE_URL },
+            ),
             scope = scope,
             accountToken = { SupabaseProvider.client.auth.currentSessionOrNull()?.accessToken },
             signedIn = {
