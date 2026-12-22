@@ -133,6 +133,21 @@ internal fun ChannelActionsSheet(
             }
             NuvioBottomSheetDivider()
             NuvioBottomSheetActionRow(title = stringResource(Res.string.action_play), icon = Icons.Filled.PlayArrow, onClick = { close(onPlay) })
+            NuvioBottomSheetActionRow(
+                title = "Play on TV",
+                icon = Icons.Filled.PlayArrow,
+                onClick = {
+                    com.nuvio.app.connect.ConnectRuntime.openPlayOnTv(
+                        content = com.nuvio.app.connect.ConnectContent(
+                            kind = "live",
+                            stationId = channel.key,
+                            feed = "main",
+                        ),
+                        title = channel.name,
+                    )
+                    close()
+                },
+            )
             if (onWatchFromStart != null) {
                 NuvioBottomSheetActionRow(title = stringResource(Res.string.livetv_watch_from_start), icon = Icons.Filled.Replay, onClick = { close(onWatchFromStart) })
             }

@@ -1,0 +1,90 @@
+package com.nuvio.app.connect
+
+import com.nuvio.app.core.auth.AuthRepository
+import com.nuvio.app.core.auth.AuthState
+import com.nuvio.app.core.network.SupabaseProvider
+import com.nuvio.app.core.network.createApiHttpClient
+import com.nuvio.app.core.ui.NuvioToastController
+import com.nuvio.app.features.profiles.ProfileRepository
+import io.github.jan.supabase.auth.auth
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+
+/**
+ * Optional gate the local player registers with. It is called only after the receiver has a
+ * prepared, locally approved item and immediately before the commit that opens the stream.
+ * The player snapshots its final position, flushes eligible local progress once and releases its
+ * provider connection. It is never called while a request is waiting for TV approval.
+ */
+object ConnectLocalPlaybackGate {
+    var releaseForCutover: (suspend () -> Unit)? = null
+    var restoreAfterFailedCutover: (suspend () -> Unit)? = null
+    var onTransferCommitted: (() -> Unit)? = null
+}
+
+/** Process-wide phone controller used by the Compose host. */
+object ConnectRuntime {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val controller: ConnectController by lazy {
+        ConnectController(
+            api = HttpConnectApi(createApiHttpClient()),
+            scope = scope,
+            accountToken = { SupabaseProvider.client.auth.currentSessionOrNull()?.accessToken },
+            signedIn = {
+                val state = AuthRepository.state.value
+                state is AuthState.Authenticated && !state.isAnonymous
+            },
+            activeProfileId = { ProfileRepository.activeProfileId },
+            localPlayback = { ConnectPlaybackBridge.snapshot() },
+            mediaSource = { ConnectPlaybackBridge.mediaSource() },
+            onCutover = { ConnectLocalPlaybackGate.releaseForCutover?.invoke() },
+            onCutoverFailed = { ConnectLocalPlaybackGate.restoreAfterFailedCutover?.invoke() },
+            onCutoverCommitted = { ConnectLocalPlaybackGate.onTransferCommitted?.invoke() },
+        )
+    }
+
+    /** Opens the Connect sheet for a title selected on a detail or live screen. */
+    fun openPlayOnTv(
+        content: ConnectContent,
+        title: String,
+        positionMs: Long = 0L,
+    ) {
+        ConnectPlaybackBridge.stage(
+            ConnectLocalPlayback(
+                content = content,
+                title = title,
+                positionMs = positionMs.coerceAtLeast(0L),
+                playing = false,
+            ),
+        )
+        controller.launch { openSheet() }
+    }
+
+    /** True when the standard Cast route chooser can open on this device. */
+    fun castAvailable(): Boolean = ConnectCastPlatform.isAvailable()
+
+    /** Opens Cast or loads the active stream into the current Cast session. */
+    fun castCurrentStream(title: String, isLive: Boolean, positionMs: Long): Boolean {
+        val request = try {
+            ConnectMediaRules.castRequest(
+                source = ConnectPlaybackBridge.mediaSource(),
+                title = title,
+                isLive = isLive,
+                startPositionMs = positionMs,
+            )
+        } catch (error: ConnectApiException) {
+            NuvioToastController.show(error.message)
+            controller.reportError(error.message)
+            return false
+        }
+        val started = ConnectCastPlatform.castOrOpenChooser(request)
+        if (!started) {
+            val message = "Cast is not available on this device."
+            NuvioToastController.show(message)
+            controller.reportError(message)
+        }
+        return started
+    }
+}

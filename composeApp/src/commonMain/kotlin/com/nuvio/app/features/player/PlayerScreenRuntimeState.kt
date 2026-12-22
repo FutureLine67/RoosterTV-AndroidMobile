@@ -322,4 +322,10 @@ internal class PlayerScreenRuntime(
     var lastResetSourcePlaybackIdentity: PlaybackKey? = null
     var lastAddonSubtitleSourceIdentity: PlaybackKey? = null
     var lastResetVideoIdentity: String? = null
+
+    // Rooster TV Connect cutover state. Local playback pauses only at the prepared cutover
+    // boundary, resumes if the TV commit fails, and leaves the player after a commit.
+    var connectCutoverReleased by mutableStateOf(false)
+    var connectResumeAfterCutover by mutableStateOf(false)
+    var connectTransferExitRequested by mutableStateOf(false)
 }

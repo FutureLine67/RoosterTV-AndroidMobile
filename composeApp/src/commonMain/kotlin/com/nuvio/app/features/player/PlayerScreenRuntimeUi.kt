@@ -447,6 +447,17 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 null
             },
             partyActive = partyActive,
+            onCastClick = if (com.nuvio.app.connect.ConnectRuntime.castAvailable()) {
+                {
+                    com.nuvio.app.connect.ConnectRuntime.castCurrentStream(
+                        title = liveTitleOr(title),
+                        isLive = isLiveTv,
+                        positionMs = playbackSnapshot.positionMs,
+                    )
+                }
+            } else {
+                null
+            },
             onTogglePlayback = { togglePlayback() },
             onSeekBack = { seekBy(-10_000L) },
             onSeekForward = { seekBy(10_000L) },

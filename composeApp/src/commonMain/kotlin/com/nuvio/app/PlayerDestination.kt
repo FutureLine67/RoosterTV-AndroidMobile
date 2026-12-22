@@ -3,6 +3,7 @@ package com.nuvio.app
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,6 +43,39 @@ internal fun PlayerDestination(
     }
     LaunchedEffect(launch.videoId) {
         launch.videoId?.let { ResumePromptRepository.markPlayerEntered(it) }
+    }
+    DisposableEffect(launch.videoId, launch.parentMetaId, launch.contentType, launch.title, launch.seasonNumber, launch.episodeNumber) {
+        val isEpisode = launch.seasonNumber != null && launch.episodeNumber != null
+        val isLive = launch.contentType.orEmpty() in setOf("live", "livetv")
+        val content = when {
+            isLive -> com.nuvio.app.connect.ConnectContent(
+                kind = "live",
+                stationId = launch.videoId ?: launch.parentMetaId,
+                feed = "main",
+            )
+            isEpisode -> com.nuvio.app.connect.ConnectContent(
+                kind = "episode",
+                catalogId = launch.parentMetaId,
+                videoId = launch.videoId ?: "${launch.parentMetaId}:${launch.seasonNumber}:${launch.episodeNumber}",
+                season = launch.seasonNumber,
+                episode = launch.episodeNumber,
+            )
+            else -> com.nuvio.app.connect.ConnectContent(
+                kind = "movie",
+                catalogId = launch.parentMetaId,
+                videoId = launch.videoId ?: launch.parentMetaId,
+            )
+        }
+        com.nuvio.app.connect.ConnectPlaybackBridge.update(
+            com.nuvio.app.connect.ConnectLocalPlayback(
+                content = content,
+                title = launch.title,
+                positionMs = launch.initialPositionMs,
+                playing = false,
+                mediaRef = launch.videoId ?: launch.parentMetaId,
+            ),
+        )
+        onDispose { com.nuvio.app.connect.ConnectPlaybackBridge.clear() }
     }
     PlayerScreen(
         profileId = launch.profileId,

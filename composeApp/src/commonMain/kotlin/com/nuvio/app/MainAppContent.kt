@@ -1472,6 +1472,31 @@ internal fun MainAppContent(
                 )
             }
 
+        val onPlayOnTv: ContentPlayAction =
+            { type, videoId, parentMetaId, parentMetaType, title, _, _, _, seasonNumber, episodeNumber, episodeTitle, _, _, resumePositionMs ->
+                val isEpisode = seasonNumber != null && episodeNumber != null
+                val content = if (isEpisode) {
+                    com.nuvio.app.connect.ConnectContent(
+                        kind = "episode",
+                        catalogId = parentMetaId,
+                        videoId = videoId.ifBlank { "$parentMetaId:$seasonNumber:$episodeNumber" },
+                        season = seasonNumber,
+                        episode = episodeNumber,
+                    )
+                } else {
+                    com.nuvio.app.connect.ConnectContent(
+                        kind = "movie",
+                        catalogId = parentMetaId,
+                        videoId = videoId.ifBlank { parentMetaId },
+                    )
+                }
+                com.nuvio.app.connect.ConnectRuntime.openPlayOnTv(
+                    content = content,
+                    title = episodeTitle?.takeIf { it.isNotBlank() }?.let { "$title - $it" } ?: title,
+                    positionMs = resumePositionMs ?: 0L,
+                )
+            }
+
         val onDownloadMedia: ContentPlayAction =
             { type, videoId, parentMetaId, parentMetaType, title, logo, poster, background, seasonNumber, episodeNumber, episodeTitle, episodeThumbnail, pauseDescription, _ ->
                 launchPlaybackWithDownloadPreference(
@@ -1989,6 +2014,7 @@ internal fun MainAppContent(
                         navController = navController,
                         onPlay = onPlay,
                         onPlayManually = onPlayManually,
+                        onPlayOnTv = onPlayOnTv,
                         sharedTransitionScope = this@SharedTransitionLayout,
                         animatedVisibilityScope = LocalNavAnimatedContentScope.current,
                         onDownloadEpisode = onDownloadMedia,
@@ -2675,6 +2701,12 @@ internal fun MainAppContent(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .zIndex(15f),
+            )
+
+            com.nuvio.app.connect.ConnectOverlayHost(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .zIndex(14f),
             )
 
             NuvioToastHost(
