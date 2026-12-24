@@ -5,8 +5,10 @@ import com.nuvio.app.connect.ConnectIds
 import com.nuvio.app.connect.ConnectLocalPlayback
 import com.nuvio.app.connect.ConnectMediaSource
 import com.nuvio.app.connect.ConnectPlaybackBridge
+import com.nuvio.app.connect.ConnectPreview
 import com.nuvio.app.connect.ConnectTrack
 import com.nuvio.app.connect.ConnectTracks
+import com.nuvio.app.connect.ConnectTransferIntent
 import com.nuvio.app.connect.sanitized
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -77,6 +79,45 @@ internal fun PlayerScreenRuntime.connectContent(): ConnectContent {
             videoId = activeVideoId?.takeIf { it.isNotBlank() } ?: parentMetaId,
         ).sanitized()
     }
+}
+
+/**
+ * Turns a freshly selected phone launch into the handoff request used by full handoff mode.
+ * The stream address and headers stay in memory and go only to the TV media reference call.
+ */
+internal fun PlayerLaunch.toConnectTransferIntent(): ConnectTransferIntent {
+    val isLive = contentType.orEmpty() in setOf("live", "livetv")
+    val isEpisode = seasonNumber != null && episodeNumber != null
+    val content = when {
+        isLive -> ConnectContent(
+            kind = "live",
+            stationId = videoId?.takeIf { it.isNotBlank() } ?: parentMetaId,
+            feed = "main",
+        ).sanitized()
+        isEpisode -> ConnectContent(
+            kind = "episode",
+            catalogId = parentMetaId,
+            videoId = videoId?.takeIf { it.isNotBlank() } ?: "$parentMetaId:$seasonNumber:$episodeNumber",
+            season = seasonNumber,
+            episode = episodeNumber,
+        ).sanitized()
+        else -> ConnectContent(
+            kind = "movie",
+            catalogId = parentMetaId,
+            videoId = videoId?.takeIf { it.isNotBlank() } ?: parentMetaId,
+        ).sanitized()
+    }
+    return ConnectTransferIntent(
+        mode = "handoff",
+        content = content,
+        positionMs = if (isLive) 0L else initialPositionMs.coerceAtLeast(0L),
+        // The item has not started on the phone; the TV starts it.
+        playing = false,
+        preview = ConnectIds.text(title, 120)?.let { ConnectPreview(title = it) },
+        mediaRef = null,
+        next = null,
+        audioLanguage = null,
+    )
 }
 
 /** Opaque local media handle kept for safe UI metadata. Handoff registers the real source. */

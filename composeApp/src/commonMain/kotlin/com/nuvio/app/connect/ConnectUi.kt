@@ -57,6 +57,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -119,6 +121,54 @@ fun RoosterConnectButton(
 }
 
 /**
+ * Orange bar at the top of the screen while this phone is connected to a TV in full handoff.
+ * Tapping the bar opens the Connect sheet, where handoff can be ended or the TV separated.
+ */
+@Composable
+fun ConnectHandoffBarHost(modifier: Modifier = Modifier) {
+    val controller = ConnectRuntime.controller
+    val ui by controller.ui.collectAsState()
+    if (!ui.handoffActive) return
+    val receiverName = ui.selectedReceiver?.name?.takeIf { it.isNotBlank() } ?: "Rooster TV"
+    val orange = Color(0xFFFF7A18)
+    val onOrange = Color(0xFF1F1300)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(orange)
+            .statusBarsPadding()
+            .clickable { controller.launch { openSheet() } }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            painter = appIconPainter(AppIconResource.RoosterConnect),
+            contentDescription = null,
+            tint = Color.Unspecified,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = "Handoff on \u00b7 $receiverName",
+            color = onOrange,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = "Manage",
+            color = onOrange,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+/**
  * Global entry for Rooster TV Connect: one rooster button that opens the Connect sheet with
  * the stream handoff, Chromecast, AirPlay, paired TVs and the remote. The sheet itself is
  * hosted here too, so it still opens from the player toolbar where [showButton] is false.
@@ -135,7 +185,8 @@ fun ConnectOverlayHost(modifier: Modifier = Modifier, showButton: Boolean = true
     }
 
     if (showButton) {
-        Box(modifier = modifier.statusBarsPadding().padding(top = 6.dp, end = 10.dp)) {
+        // Keep the rooster below the orange handoff bar while handoff is on.
+        Box(modifier = modifier.statusBarsPadding().padding(top = if (ui.handoffActive) 46.dp else 6.dp, end = 10.dp)) {
             RoosterConnectButton(
                 onClick = { controller.launch { openSheet() } },
                 size = 58.dp,
@@ -193,6 +244,46 @@ fun ConnectOverlayHost(modifier: Modifier = Modifier, showButton: Boolean = true
                         Text(message, style = MaterialTheme.typography.bodyMedium)
                     }
                     Spacer(Modifier.height(8.dp))
+
+                    ui.selectedReceiver?.let { connected ->
+                        val receiverName = connected.name.ifBlank { "Rooster TV" }
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (ui.handoffActive) Color(0xFFFF7A18).copy(alpha = 0.2f)
+                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(
+                                    if (ui.handoffActive) "Handoff is on \u00b7 $receiverName" else "Handoff is off \u00b7 $receiverName",
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                Text(
+                                    if (ui.handoffActive) "Every play on this phone starts on the TV."
+                                    else "Plays stay on this phone. The remote still works.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (ui.handoffActive) {
+                                        Button(onClick = { controller.endHandoff() }, enabled = !ui.busy) {
+                                            Text("End handoff")
+                                        }
+                                    } else {
+                                        OutlinedButton(
+                                            onClick = { controller.startHandoff() },
+                                            enabled = !ui.busy && !connected.blocked,
+                                        ) { Text("Start handoff") }
+                                    }
+                                    OutlinedButton(
+                                        onClick = { controller.launch { separateFromTv() } },
+                                        enabled = !ui.busy,
+                                    ) { Text("Separate from TV") }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
 
                     if (ui.mode == ConnectMode.Guest) {
                         Text(
@@ -446,9 +537,8 @@ fun ConnectOverlayHost(modifier: Modifier = Modifier, showButton: Boolean = true
                             }
                         }
                         ui.lastCommand?.let { line -> Text(line, style = MaterialTheme.typography.bodySmall) }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(onClick = { controller.launch { disconnectPhone() } }, enabled = !ui.busy) { Text("Disconnect phone") }
-                            if (ui.mode == ConnectMode.Account) {
+                        if (ui.mode == ConnectMode.Account) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 OutlinedButton(onClick = { controller.launch { endGuestSession() } }, enabled = !ui.busy) { Text("End guest session") }
                             }
                         }

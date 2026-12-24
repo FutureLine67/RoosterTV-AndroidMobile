@@ -323,7 +323,13 @@ data class ConnectUiState(
     val localCutoverPending: Boolean = false,
     val lastCommand: String? = null,
     val controllerBlocked: Boolean = false,
-)
+    /** True while connected and every new play on this phone starts on the TV (full handoff). */
+    val handoffEnabled: Boolean = false,
+) {
+    /** True only when a TV is connected and handoff is on. Shows the orange handoff bar. */
+    val handoffActive: Boolean
+        get() = handoffEnabled && selectedReceiver != null && !controllerBlocked
+}
 
 class ConnectApiException(
     val code: String,

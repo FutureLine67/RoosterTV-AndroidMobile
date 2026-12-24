@@ -877,6 +877,31 @@ class ConnectControllerTest {
     }
 
     @Test
+    fun fullHandoffTurnsOnWithConnectionAndEndsOrSeparates() = runTest {
+        val api = FakeConnectApi()
+        val c = controller(api)
+        assertFalse(c.snapshot().handoffActive)
+        c.selectReceiver(api.directoryResult.receivers.first())
+        assertTrue(c.snapshot().handoffActive, "Selecting a TV turns full handoff on")
+        c.endHandoff()
+        assertFalse(c.snapshot().handoffActive)
+        assertNotNull(c.snapshot().selectedReceiver, "Ending handoff keeps the TV for the remote")
+        c.startHandoff()
+        assertTrue(c.snapshot().handoffActive)
+
+        c.separateFromTv()
+        assertFalse(c.snapshot().handoffActive)
+        assertNull(c.snapshot().selectedReceiver)
+
+        c.pairGuest("12345678")
+        assertTrue(c.snapshot().handoffActive, "A guest pairing turns full handoff on")
+        c.separateFromTv()
+        assertFalse(c.snapshot().handoffActive)
+        assertNull(c.snapshot().selectedReceiver)
+        assertEquals(ConnectMode.Account, c.snapshot().mode)
+    }
+
+    @Test
     fun directoryCollapsesStaleDuplicateReceivers() {
         val stale = ReceiverSummary(
             receiverId = "rcv_old", name = "AOSP TV on x86", platform = "android", product = "sdk_gphone",

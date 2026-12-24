@@ -163,6 +163,8 @@ class ConnectController(
                 controllerBlocked = receiver.blocked,
                 guestLabel = null,
                 guestExpiresAtMs = null,
+                // Connecting a TV turns on full handoff: every new play goes to the TV.
+                handoffEnabled = !receiver.blocked,
             )
         }
         val token = activeToken() ?: return
@@ -208,6 +210,8 @@ class ConnectController(
                 error = null,
                 notice = "Paired as ${grant.guestLabel}. This access is temporary.",
                 controllerBlocked = false,
+                // A fresh guest pairing is connected: every new play goes to the TV.
+                handoffEnabled = true,
             )
         }
         try {
@@ -271,12 +275,65 @@ class ConnectController(
         _ui.update { it.copy(lease = null, pendingStatus = null, waitingForApproval = false) }
     }
 
-    suspend fun disconnectPhone() {
+    /**
+     * Ends the connection with the TV: releases control and drops the selected TV. Playback on
+     * the TV continues. In guest mode this also ends the guest grant on this phone.
+     */
+    suspend fun separateFromTv() {
+        if (_ui.value.mode == ConnectMode.Guest) {
+            try {
+                releaseControl()
+            } catch (_: Throwable) {
+            }
+            clearGuestState()
+            _ui.update {
+                it.copy(
+                    handoffEnabled = false,
+                    remoteVisible = false,
+                    notice = "Separated from the TV. Guest access ended on this phone.",
+                    error = null,
+                )
+            }
+            if (signedIn() && !accountToken().isNullOrBlank()) refreshDirectory()
+            return
+        }
         releaseControl()
         _ui.update {
             it.copy(
+                selectedReceiver = null,
+                generation = null,
+                lease = null,
+                snapshot = null,
+                activeSession = null,
+                pendingStatus = null,
+                waitingForApproval = false,
                 remoteVisible = false,
-                notice = "Disconnected. Playback continues on the TV.",
+                handoffEnabled = false,
+                notice = "Separated from the TV. Playback continues on the TV.",
+                error = null,
+            )
+        }
+        runCatching { refreshDirectory() }
+    }
+
+    /** Stops sending new plays to the TV. The phone stays paired for the remote. */
+    fun endHandoff() {
+        _ui.update {
+            if (it.selectedReceiver == null) it else it.copy(
+                handoffEnabled = false,
+                notice = "Handoff ended. Plays stay on this phone.",
+                error = null,
+            )
+        }
+    }
+
+    /** Turns full handoff on again for the selected TV. */
+    fun startHandoff() {
+        _ui.update {
+            val receiver = it.selectedReceiver
+            if (receiver == null || it.controllerBlocked) it else it.copy(
+                handoffEnabled = true,
+                notice = "Handoff is on. Plays on this phone start on ${receiver.name.ifBlank { "the TV" }}.",
                 error = null,
             )
         }
@@ -313,6 +370,7 @@ class ConnectController(
                     notice = "Guest access ended on this phone.",
                     error = null,
                     remoteVisible = false,
+                    handoffEnabled = false,
                 )
             }
             if (signedIn() && !accountToken().isNullOrBlank()) refreshDirectory()
@@ -1014,6 +1072,7 @@ class ConnectController(
             it.copy(
                 controllerBlocked = true,
                 lease = null,
+                handoffEnabled = false,
                 notice = "This phone is blocked on that TV.",
                 error = null,
             )
@@ -1052,6 +1111,7 @@ class ConnectController(
                 activeSession = null,
                 pendingStatus = null,
                 waitingForApproval = false,
+                handoffEnabled = false,
                 notice = "TV removed from this account.",
                 error = null,
             )
@@ -1131,6 +1191,7 @@ class ConnectController(
                 guestLabel = null,
                 guestExpiresAtMs = null,
                 remoteVisible = false,
+                handoffEnabled = false,
             )
         }
     }

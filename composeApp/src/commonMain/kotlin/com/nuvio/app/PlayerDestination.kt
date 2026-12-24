@@ -1,13 +1,31 @@
 package com.nuvio.app
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.nuvio.app.connect.ConnectApiException
+import com.nuvio.app.connect.ConnectMediaSource
+import com.nuvio.app.connect.ConnectRuntime
 import com.nuvio.app.connect.sanitized
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.party.PartyMedia
@@ -16,6 +34,7 @@ import com.nuvio.app.features.player.ExternalPlayerPlatform
 import com.nuvio.app.features.player.PlayerLaunch
 import com.nuvio.app.features.player.PlayerLaunchStore
 import com.nuvio.app.features.player.PlayerScreen
+import com.nuvio.app.features.player.toConnectTransferIntent
 import com.nuvio.app.features.watchprogress.ResumePromptRepository
 import com.nuvio.app.navigation.NuvioNavigator
 import com.nuvio.app.navigation.PlayerRoute
@@ -77,6 +96,55 @@ internal fun PlayerDestination(
             ),
         )
         onDispose { com.nuvio.app.connect.ConnectPlaybackBridge.clear() }
+    }
+    // Full handoff: while this phone is connected to a TV, opening the phone player sends the
+    // item to the TV instead of starting a local decoder. A failed handoff plays on the phone.
+    val handoffReceiverName = ConnectRuntime.controller.snapshot()
+        .selectedReceiver?.name?.takeIf { it.isNotBlank() } ?: "the TV"
+    var handoffSending by remember(route.launchId) { mutableStateOf(ConnectRuntime.handoffActive()) }
+    if (handoffSending) {
+        val latestOnBack by rememberUpdatedState(onBack)
+        LaunchedEffect(route.launchId) {
+            val failure = ConnectRuntime.sendHandoff(
+                intent = launch.toConnectTransferIntent(),
+                source = ConnectMediaSource(url = launch.sourceUrl, headers = launch.sourceHeaders),
+            )
+            if (failure == null) {
+                NuvioToastController.show("Playing on $handoffReceiverName.")
+                latestOnBack()
+            } else {
+                val message = (failure as? ConnectApiException)?.message
+                    ?: "The TV could not start this item. Playing on this phone."
+                NuvioToastController.show(message)
+                ConnectRuntime.controller.reportError(message)
+                handoffSending = false
+            }
+        }
+        Box(
+            modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            ) {
+                CircularProgressIndicator()
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    "Sending to $handoffReceiverName...",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Handoff is on. The TV will play this item.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+        return
     }
     PlayerScreen(
         profileId = launch.profileId,

@@ -9,7 +9,9 @@ import com.nuvio.app.features.profiles.ProfileRepository
 import io.github.jan.supabase.auth.auth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.withContext
 
 /**
  * Optional gate the local player registers with. It is called only after the receiver has a
@@ -48,6 +50,20 @@ object ConnectRuntime {
             onCutoverCommitted = { ConnectLocalPlaybackGate.onTransferCommitted?.invoke() },
         )
     }
+
+    /** True while this phone is connected to a TV and every new play should go to that TV. */
+    fun handoffActive(): Boolean = controller.snapshot().handoffActive
+
+    /**
+     * Full handoff: sends a freshly selected phone item to the connected TV. The work runs off
+     * the UI thread and is not cancelled when the screen that started it closes. Returns the
+     * failure, or null when the TV started the item.
+     */
+    suspend fun sendHandoff(intent: ConnectTransferIntent, source: ConnectMediaSource?): Throwable? =
+        withContext(Dispatchers.Default + NonCancellable) {
+            ConnectPlaybackBridge.updateMediaSource(source)
+            runCatching { controller.sendCurrentStream(intent) }.exceptionOrNull()
+        }
 
     /** Opens the Connect sheet for a title selected on a detail or live screen. */
     fun openPlayOnTv(

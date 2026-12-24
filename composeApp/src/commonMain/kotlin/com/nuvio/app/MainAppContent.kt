@@ -8,9 +8,14 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -176,6 +181,7 @@ import com.nuvio.app.features.livetv.record.LiveTvRecorder
 import com.nuvio.app.features.livetv.record.LiveTvRecording
 import com.nuvio.app.features.player.PlayerLaunch
 import com.nuvio.app.features.player.PlayerLaunchStore
+import com.nuvio.app.features.player.toConnectTransferIntent
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.SubtitleLanguageOption
 import com.nuvio.app.features.player.prepareExternalPlayerLaunch
@@ -915,6 +921,27 @@ internal fun MainAppContent(
             if (launch.stalkerMediaPolicy != null) {
                 NuvioToastController.show(com.nuvio.app.features.livetv.stalker.StalkerPlaybackSupport.ENGINE)
                 return false
+            }
+            // Full handoff: while connected to a TV, every play goes to the TV, also when an
+            // external player is selected. A failed handoff falls back to the external player.
+            if (com.nuvio.app.connect.ConnectRuntime.handoffActive()) {
+                val failure = com.nuvio.app.connect.ConnectRuntime.sendHandoff(
+                    intent = launch.toConnectTransferIntent(),
+                    source = com.nuvio.app.connect.ConnectMediaSource(
+                        url = launch.sourceUrl,
+                        headers = launch.sourceHeaders,
+                    ),
+                )
+                if (failure == null) {
+                    val name = com.nuvio.app.connect.ConnectRuntime.controller.snapshot()
+                        .selectedReceiver?.name?.takeIf { it.isNotBlank() } ?: "the TV"
+                    NuvioToastController.show("Playing on $name.")
+                    return true
+                }
+                val message = (failure as? com.nuvio.app.connect.ConnectApiException)?.message
+                    ?: "The TV could not start this item. Playing on this phone."
+                NuvioToastController.show(message)
+                com.nuvio.app.connect.ConnectRuntime.controller.reportError(message)
             }
             pendingLiveTvLaunch.cancel()
 
@@ -1762,15 +1789,26 @@ internal fun MainAppContent(
                     .fillMaxSize()
                     .background(MaterialTheme.nuvio.colors.background),
             ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+            // Orange bar at the top of the screen while this phone is connected to a TV in
+            // full handoff. Tapping it opens the Connect sheet to end handoff or separate.
+            com.nuvio.app.connect.ConnectHandoffBarHost(modifier = Modifier.fillMaxWidth())
+            val handoffBarVisible = com.nuvio.app.connect.ConnectRuntime.controller.ui
+                .collectAsStateWithLifecycle().value.handoffActive
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .weight(1f)
                     .then(
                         if (selectedPosterActionTarget != null || selectedContinueWatchingZoomAnchor != null) {
                             Modifier.hazeSource(state = posterOverlayHazeState)
                         } else {
                             Modifier
                         },
+                    )
+                    // The bar already covers the status bar, so screens below must not pad again.
+                    .then(
+                        if (handoffBarVisible) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier,
                     )
                     .background(MaterialTheme.nuvio.colors.background),
             ) {
@@ -2294,6 +2332,7 @@ internal fun MainAppContent(
                     },
                 )
                 }
+            }
             }
             }
 
