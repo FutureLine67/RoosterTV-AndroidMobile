@@ -31,6 +31,9 @@ private class FakeConnectApi : ConnectApi {
         ),
     )
     val calls = mutableListOf<String>()
+    val acquireBodies = mutableListOf<JsonObject>()
+    var rejectInteractiveAcquire: Throwable? = null
+    var lastDirectoryControllerId: String? = "unset"
     val prepareBodies = mutableListOf<JsonObject>()
     val mediaReferenceBodies = mutableListOf<JsonObject>()
     val commandBodies = mutableListOf<JsonObject>()
@@ -70,10 +73,11 @@ private class FakeConnectApi : ConnectApi {
         allowedActions = listOf("handoff", "local", "control"),
     )
 
-    override suspend fun directory(accountToken: String): DirectoryResult {
+    override suspend fun directory(accountToken: String, controllerId: String?): DirectoryResult {
         directoryCalls += 1
         calls += "directory"
         lastTokenUsed = accountToken
+        lastDirectoryControllerId = controllerId
         return directoryResult
     }
 
@@ -87,6 +91,12 @@ private class FakeConnectApi : ConnectApi {
     override suspend fun acquire(token: String, body: JsonObject): LeaseResult {
         calls += "acquire"
         lastTokenUsed = token
+        acquireBodies += body
+        val purpose = body["purpose"]?.jsonPrimitive?.content
+        if (purpose == null) rejectInteractiveAcquire?.let { throw it }
+        if (purpose == "request") {
+            return acquireResult.copy(lease = LeaseInfo(leaseId = "lease_req", kind = "request", expiresAtMs = Long.MAX_VALUE / 4))
+        }
         return acquireResult
     }
 
@@ -196,7 +206,7 @@ class ConnectControllerTest {
         onCutoverCommitted: (() -> Unit)? = null,
         localPlayback: ConnectLocalPlayback = ConnectLocalPlayback(),
         mediaSource: ConnectMediaSource? = null,
-        confirmTimeoutMs: Long = 12_000L,
+        confirmTimeoutMs: Long = 45_000L,
         confirmPollMs: Long = 250L,
         scope: CoroutineScope? = null,
     ) = ConnectController(
@@ -566,7 +576,7 @@ class ConnectControllerTest {
     }
 
     @Test
-    fun guestPublicStreamUsesGuestTokenAndOnlyXHeaders() = runTest {
+    fun guestPublicStreamUsesGuestTokenXHeadersAndUserAgent() = runTest {
         val api = FakeConnectApi()
         api.snapshot = ConnectSnapshot(
             revision = 1, stateRevision = 2, occupancyRevision = 1, generation = "gen_guest",
@@ -582,7 +592,10 @@ class ConnectControllerTest {
             ),
             mediaSource = ConnectMediaSource(
                 url = "https://cdn.example.test/movie.mp4",
-                headers = mapOf("X-Playback" to "ok", "Authorization" to "", "Cookie" to "drop-me"),
+                headers = mapOf(
+                    "X-Playback" to "ok", "User-Agent" to "RoosterTest/1",
+                    "Authorization" to "", "Referer" to "https://ref.example.test/", "Cookie" to "drop-me",
+                ),
             ),
         )
         c.pairGuest("12345678")
@@ -590,7 +603,8 @@ class ConnectControllerTest {
         val descriptor = api.mediaReferenceBodies.single()["descriptor"] as JsonObject
         assertEquals("file", descriptor["kind"]?.jsonPrimitive?.content)
         val headers = descriptor["headers"] as JsonObject
-        assertEquals(setOf("X-Playback"), headers.keys)
+        assertEquals(setOf("X-Playback", "User-Agent"), headers.keys)
+        assertEquals("RoosterTest/1", headers["User-Agent"]?.jsonPrimitive?.content)
         assertEquals("gg_secret_token", api.lastTokenUsed)
         assertFalse(api.prepareBodies.single().containsKey("profileId"))
     }
@@ -640,6 +654,24 @@ class ConnectControllerTest {
             )
         }
         assertEquals("UNSUPPORTED_MEDIA", guestLowerError.code)
+        val guestRefererError = assertFailsWith<ConnectApiException> {
+            ConnectMediaRules.descriptorFor(
+                ConnectMediaSource(
+                    url = "https://cdn.example.test/x/master.m3u8",
+                    headers = mapOf("Referer" to "https://ref.example.test/"),
+                ),
+                isGuest = true,
+            )
+        }
+        assertEquals("UNSUPPORTED_MEDIA", guestRefererError.code)
+        val guestAgentHeaders = ConnectMediaRules.descriptorFor(
+            ConnectMediaSource(
+                url = "https://cdn.example.test/x/master.m3u8",
+                headers = mapOf("user-agent" to "RoosterTest/1", "x-playback-id" to "7", "cookie" to "drop"),
+            ),
+            isGuest = true,
+        ).headers
+        assertEquals(mapOf("User-Agent" to "RoosterTest/1", "X-Playback-Id" to "7"), guestAgentHeaders)
 
         val headerStream = ConnectMediaSource(
             url = "https://cdn.example.test/x/master.m3u8",
@@ -655,6 +687,22 @@ class ConnectControllerTest {
         )
         assertEquals("application/x-mpegurl", cast.mimeType)
         assertEquals(42_000L, cast.startPositionMs)
+    }
+
+    @Test
+    fun stateEnvelopeDecodesSnapshot() {
+        val envelope = ConnectJson.parseToJsonElement(
+            """{"snapshot":{"revision":7,"stateRevision":9,"occupancyRevision":3,"generation":"gen_1","availability":"available","current":null,"occupiedBy":"phone_other","pending":null,"guestGate":false,"pendingCount":0,"allowedActions":["navigate"]},"full":true,"serverTimeMs":1234}""",
+        )
+        val snapshot = decodeConnectSnapshot(envelope)
+        assertEquals(7, snapshot.revision)
+        assertEquals(9, snapshot.stateRevision)
+        assertEquals("gen_1", snapshot.generation)
+        assertEquals("available", snapshot.availability)
+        assertEquals("phone_other", snapshot.occupiedBy)
+        val direct = decodeConnectSnapshot(ConnectJson.parseToJsonElement("""{"revision":3,"availability":"ready"}"""))
+        assertEquals(3, direct.revision)
+        assertEquals("ready", direct.availability)
     }
 
     @Test
@@ -741,5 +789,90 @@ class ConnectControllerTest {
         assertEquals(3, ids.toSet().size)
         val requestIds = api.commandBodies.mapNotNull { it["requestId"]?.jsonPrimitive?.content }
         assertEquals(3, requestIds.toSet().size)
+    }
+
+    @Test
+    fun liveHandoffSendsLiveEdgePositionAndSafeIds() = runTest {
+        val api = FakeConnectApi()
+        val local = ConnectLocalPlayback(
+            content = ConnectContent(kind = "live", stationId = "pl-1|news.hd|News Türkiye 1", feed = "main"),
+            title = "News",
+            positionMs = 123_456L,
+            playing = true,
+        )
+        val c = controller(
+            api,
+            localPlayback = local,
+            mediaSource = ConnectMediaSource(url = "https://cdn.example.test/live/master.m3u8"),
+        )
+        c.selectReceiver(api.directoryResult.receivers.first())
+        assertNotNull(c.sendCurrentStream())
+        val expectedStation = "pl-1_news.hd_News_T_rkiye_1"
+        val reference = api.mediaReferenceBodies.single()["content"] as JsonObject
+        assertEquals(expectedStation, reference["stationId"]?.jsonPrimitive?.content)
+        val prepare = api.prepareBodies.single()
+        assertEquals(expectedStation, (prepare["content"] as JsonObject)["stationId"]?.jsonPrimitive?.content)
+        // The service rejects any non-zero position for live TV.
+        assertEquals("0", prepare["positionMs"]?.jsonPrimitive?.content)
+        assertEquals("0", api.commitBodies.single()["positionMs"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun guestOnBusyTvFallsBackToRequestLeaseAndPromotesAfterCommit() = runTest {
+        val api = FakeConnectApi()
+        api.snapshot = ConnectSnapshot(
+            revision = 1, stateRevision = 2, occupancyRevision = 1, generation = "gen_guest",
+            availability = "ready",
+        )
+        api.rejectInteractiveAcquire = ConnectApiException("NOT_ALLOWED", "Use a request-only connection on a busy TV.")
+        val c = controller(api, signedIn = false, accountToken = null)
+        c.pairGuest("12345678")
+        assertNotNull(
+            c.playUsingTv(
+                content = ConnectContent(kind = "live", stationId = "fixture:station-12", feed = "main"),
+                preview = ConnectPreview(title = "Host Live Channel"),
+            ),
+        )
+        assertEquals(listOf(null, "request"), api.acquireBodies.map { it["purpose"]?.jsonPrimitive?.content })
+        assertEquals("lease_req", api.prepareBodies.single()["leaseId"]?.jsonPrimitive?.content)
+        assertEquals("lease_req", api.commitBodies.single()["leaseId"]?.jsonPrimitive?.content)
+        assertEquals("interactive", c.snapshot().lease?.kind)
+    }
+
+    @Test
+    fun wireIdsLanguagesAndProfileNameAreNormalised() {
+        assertEquals("pl-1_news.hd_News_T_rkiye_1", ConnectIds.safe("pl-1|news.hd|News Türkiye 1"))
+        assertEquals("id_stalker_42", ConnectIds.safe("id|stalker|42"))
+        assertEquals("x-foo", ConnectIds.safe("-foo"))
+        assertEquals("a_b", ConnectIds.safe("a || b"))
+        assertNull(ConnectIds.safe("   "))
+        assertTrue((ConnectIds.safe("x".repeat(200)) ?: "").length == 96)
+        assertEquals("en", ConnectIds.language("English"))
+        assertEquals("en-US", ConnectIds.language("en_US"))
+        assertEquals("pt-br", ConnectIds.language("PT-br"))
+        assertEquals("und", ConnectIds.language("und-x"))
+        assertNull(ConnectIds.language("not a language"))
+        assertEquals(48, ConnectIds.text("Profile ".repeat(20))?.length)
+        assertNull(ConnectIds.text("\u0001\u0002"))
+
+        val prepare = ConnectBodies.prepare(
+            receiverId = "rcv_1", generation = "gen_1", controllerId = "phone_1", leaseId = "lease_1",
+            mode = "handoff", occupancyRevision = 1,
+            content = ConnectContent(kind = "live", stationId = "pl|live channel", feed = "main"),
+            positionMs = 0L, mediaRef = "mref_1", audioLanguage = "English", profileName = "Long profile ".repeat(10),
+        )
+        assertEquals("en", prepare["audioLanguage"]?.jsonPrimitive?.content)
+        assertTrue((prepare["profileName"]?.jsonPrimitive?.content ?: "").length <= 48)
+        assertEquals("pl_live_channel", (prepare["content"] as JsonObject)["stationId"]?.jsonPrimitive?.content)
+        val claim = ConnectBodies.guestClaim("phone_1", "sec_test_0123456789abcdef0123456789abcdef", code = "12345678", profileName = "p".repeat(90))
+        assertTrue((claim["profileName"]?.jsonPrimitive?.content ?: "").length <= 48)
+    }
+
+    @Test
+    fun directoryNamesThisControllerSoBlockedTvsAreReported() = runTest {
+        val api = FakeConnectApi()
+        val c = controller(api)
+        c.openSheet()
+        assertEquals("phone_test", api.lastDirectoryControllerId)
     }
 }

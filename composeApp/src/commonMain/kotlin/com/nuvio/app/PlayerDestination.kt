@@ -8,6 +8,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import com.nuvio.app.connect.sanitized
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.party.PartyMedia
 import com.nuvio.app.features.player.ExternalPlayerIntentResult
@@ -52,19 +53,19 @@ internal fun PlayerDestination(
                 kind = "live",
                 stationId = launch.videoId ?: launch.parentMetaId,
                 feed = "main",
-            )
+            ).sanitized()
             isEpisode -> com.nuvio.app.connect.ConnectContent(
                 kind = "episode",
                 catalogId = launch.parentMetaId,
                 videoId = launch.videoId ?: "${launch.parentMetaId}:${launch.seasonNumber}:${launch.episodeNumber}",
                 season = launch.seasonNumber,
                 episode = launch.episodeNumber,
-            )
+            ).sanitized()
             else -> com.nuvio.app.connect.ConnectContent(
                 kind = "movie",
                 catalogId = launch.parentMetaId,
                 videoId = launch.videoId ?: launch.parentMetaId,
-            )
+            ).sanitized()
         }
         com.nuvio.app.connect.ConnectPlaybackBridge.update(
             com.nuvio.app.connect.ConnectLocalPlayback(

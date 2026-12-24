@@ -43,6 +43,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -74,7 +76,8 @@ val LocalDetailDownloadAction = staticCompositionLocalOf<DetailDownloadAction?> 
 
 data class DetailSecondaryAction(
     val label: String,
-    val icon: ImageVector,
+    val icon: ImageVector? = null,
+    val painter: Painter? = null,
     val isActive: Boolean = false,
     val onClick: () -> Unit = {},
     val onLongClick: (() -> Unit)? = null,
@@ -166,6 +169,7 @@ fun DetailActionButtons(
                 DetailIconAction(
                     label = pinnedAction.label,
                     icon = pinnedAction.icon,
+                    painter = pinnedAction.painter,
                     active = pinnedAction.isActive,
                     progress = 1f,
                     size = iconButtonSize,
@@ -192,6 +196,7 @@ fun DetailActionButtons(
                             DetailIconAction(
                                 label = action.label,
                                 icon = action.icon,
+                                painter = action.painter,
                                 active = action.isActive,
                                 progress = menuProgress,
                                 size = iconButtonSize,
@@ -286,6 +291,7 @@ fun DetailActions(
     val bellFollows by CalendarRepository.follows.collectAsState()
     val downloadAction = LocalDetailDownloadAction.current
     val bellOn = bellTarget?.let { t -> bellFollows.any { it.id == t.id || it.imdbId == t.id || (t.imdb != null && (it.id == t.imdb || it.imdbId == t.imdb)) } } == true
+    val connectPainter = appIconPainter(AppIconResource.RoosterConnect)
     DetailActionButtons(
         playLabel = if (playEnabled) playLabel else stringResource(Res.string.playback_unavailable),
         playEnabled = playEnabled,
@@ -296,7 +302,7 @@ fun DetailActions(
                 add(
                     DetailSecondaryAction(
                         label = "Play on TV",
-                        icon = Icons.Default.PlayArrow,
+                        painter = connectPainter,
                         onClick = onClick,
                     ),
                 )
@@ -349,7 +355,8 @@ fun DetailActions(
 @Composable
 private fun DetailIconAction(
     label: String,
-    icon: ImageVector,
+    icon: ImageVector? = null,
+    painter: Painter? = null,
     active: Boolean,
     progress: Float,
     onClick: () -> Unit,
@@ -386,11 +393,20 @@ private fun DetailIconAction(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                modifier = Modifier.size(21.dp),
-            )
+            if (painter != null) {
+                Icon(
+                    painter = painter,
+                    contentDescription = label,
+                    tint = Color.Unspecified,
+                    modifier = Modifier.size(26.dp),
+                )
+            } else if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    modifier = Modifier.size(21.dp),
+                )
+            }
         }
     }
 }

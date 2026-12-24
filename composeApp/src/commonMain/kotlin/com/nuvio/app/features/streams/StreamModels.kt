@@ -44,6 +44,8 @@ data class StreamItem(
     /** Catalog identity for downloading this specific provider copy from the stream selector. */
     val playlistDownloadUid: String? = null,
     val playlistDownloadEpisodeId: String? = null,
+    val onDemandAudioLanguage: String? = null,
+    val onDemandCatalogLanguage: String? = null,
     /** An NZB to play through the Usenet engine, from an addon or the built-in indexer search. */
     val nzbUrl: String? = null,
     /** The NNTP servers the engine reads [nzbUrl]'s articles from. */

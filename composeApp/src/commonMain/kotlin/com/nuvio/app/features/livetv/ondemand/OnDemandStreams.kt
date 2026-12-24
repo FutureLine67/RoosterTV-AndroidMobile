@@ -22,6 +22,16 @@ internal object OnDemandStreams {
     fun isOnDemandGroup(addonId: String?): Boolean = addonId == GROUP_ID
 
     /** Where the On Demand tab goes in the stream list: "FIRST", "AFTER_FIRST" (the first addon) or "LAST". */
+    private fun deviceLanguage(): String? =
+        com.nuvio.app.features.player.DeviceLanguagePreferences.preferredLanguageCodes().firstOrNull()
+
+    private fun matchesDevice(language: String?, device: String?): Boolean =
+        device != null && com.nuvio.app.features.player.languageMatchesPreference(language, device)
+
+    fun canAutoPlay(stream: StreamItem): Boolean =
+        !isOnDemandGroup(stream.addonId) ||
+            (stream.onDemandAudioLanguage != null && matchesDevice(stream.onDemandAudioLanguage, deviceLanguage()))
+
     fun tabPosition(): String = LiveTvPreferences.currentSettings().onDemandStreamsPosition
 
     /** Auto-play may pick your provider's copy: switched on, and its tab is first. */
@@ -92,6 +102,8 @@ internal object OnDemandStreams {
                 stalkerStream = s.stalkerStream,
                 playlistDownloadUid = s.downloadItemUid,
                 playlistDownloadEpisodeId = s.downloadEpisodeId,
+                onDemandAudioLanguage = s.audioLanguage,
+                onDemandCatalogLanguage = VodSourceEdition.label(s.providerTitle),
                 behaviorHints = StreamBehaviorHints(
                     bingeGroup = BINGE_GROUP,
                     notWebReady = s.headers.isNotEmpty(),
@@ -99,6 +111,15 @@ internal object OnDemandStreams {
                     proxyHeaders = s.headers.takeIf { it.isNotEmpty() }?.let { StreamProxyHeaders(request = it) },
                 ),
             )
+        }.let { sources ->
+            val device = deviceLanguage()
+            sources.sortedBy { stream ->
+                when {
+                    matchesDevice(stream.onDemandAudioLanguage, device) -> 0
+                    stream.onDemandAudioLanguage == null && matchesDevice(stream.onDemandCatalogLanguage, device) -> 1
+                    else -> 2
+                }
+            }
         }
     }
 
@@ -115,7 +136,12 @@ internal object OnDemandStreams {
 
     private fun describe(s: OnDemandRepository.OnDemandSource, quality: String?): String {
         val head = "🎬 " + s.title + (s.year?.let { " ($it)" } ?: "") + (s.episodeTag?.let { " · $it" } ?: "")
-        val line2 = listOf("📡 ${s.providerName}", s.ext.uppercase()).joinToString(" | ")
+        val line2 = listOfNotNull(
+            "📡 ${s.providerName}",
+            s.audioLanguage?.let { "${it.uppercase()} audio" },
+            VodSourceEdition.label(s.providerTitle)?.let { "Catalog: $it" }
+                ?: "Audio language unknown".takeIf { s.audioLanguage == null },
+        ).joinToString(" | ")
         val line3 = quality?.let { "🎞 " + it.replace(" HEVC", " · HEVC") }
         return listOfNotNull(head, line2, line3).joinToString("\n")
     }

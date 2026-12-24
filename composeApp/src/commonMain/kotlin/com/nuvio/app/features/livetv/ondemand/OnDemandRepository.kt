@@ -646,6 +646,7 @@ internal object OnDemandRepository {
         val stalkerStream: StalkerStreamRef? = null,
         val downloadItemUid: String? = null,
         val downloadEpisodeId: String? = null,
+        val audioLanguage: String? = null,
     )
 
     /**
@@ -666,8 +667,19 @@ internal object OnDemandRepository {
                 runCatching { OnDemandStore.byTmdb(kind, id) }.getOrDefault(emptyList()).forEach { candidates[it.uid] = it }
             }
             // Same name (and year within one), as on the TV: catches titles whose provider TMDB id is missing or wrong.
-            if (title.isNotBlank()) {
-                runCatching { OnDemandStore.byTitle(kind, title) }.getOrDefault(emptyList())
+            val alternateTitle = if (kind == VodKind.SERIES) when (VodTitles.coreKey(title)) {
+                "legendsoftomorrow" -> "DC's Legends of Tomorrow"
+                "dcslegendsoftomorrow" -> "Legends of Tomorrow"
+                else -> null
+            } else null
+            for (name in listOfNotNull(title.takeIf { it.isNotBlank() }, alternateTitle)) {
+                val base = VodTitles.normalize(name)
+                val editions = VodSourceEdition.normalizedKeys(base).flatMap { key ->
+                    OnDemandStore.byTitle(kind, key).filter { item ->
+                        VodSourceEdition.baseTitle(item.name)?.let(VodTitles::normalize) == base
+                    }
+                }
+                (OnDemandStore.byTitle(kind, name) + editions)
                     .filter { year == null || it.year == null || kotlin.math.abs(it.year - year) <= 1 }
                     .forEach { candidates.putIfAbsent(it.uid, it) }
             }
@@ -697,10 +709,9 @@ internal object OnDemandRepository {
                 !com.nuvio.app.features.livetv.parental.ParentalControls.isLocked("vod:$uid", name, settings, user.lockedGroups)
             }
             val out = ArrayList<OnDemandSource>()
-            // Highest quality first (4K, Full HD, HD, SD, from the provider's name for each copy;
-            // the full name, since the shown title drops tags like "4K-D+ - "). Copies with no
-            // hint keep their order, last. Sorted before the limit so a 4K copy isn't cut.
-            for (item in allowed.sortedByDescending { qualityRank(VodTitles.qualityOf(it.name).orEmpty()) }.take(6)) {
+            // Resolve every matching copy. Keep provider requests serial here so one
+            // Stalker session is never asked for multiple links at once.
+            for (item in allowed.sortedByDescending { qualityRank(VodTitles.qualityOf(it.name).orEmpty()) }) {
                 val pl = playlist(item.playlistId)?.takeIf { it.enabled && it.importVod } ?: continue
                 val headers = headersFor(item)
                 if (kind == VodKind.MOVIE) {
@@ -722,6 +733,7 @@ internal object OnDemandRepository {
                         providerTitle = item.name,
                         stalkerSourceId = pl.id.takeIf { pl.isStalker }, stalkerStream = ep.stalker,
                         downloadItemUid = item.uid.takeIf { !pl.isStalker || playlistPortalDownloadsSupported() }, downloadEpisodeId = ep.id,
+                        audioLanguage = ep.audioLanguage,
                     )
                 }
             }
@@ -809,6 +821,8 @@ internal object OnDemandRepository {
                         url = "${pl.xtreamBase()}/series/${enc(pl.xtreamUsername)}/${enc(pl.xtreamPassword)}/$id.$ext",
                         durationSecs = einfo?.optInt("duration_secs")?.takeIf { it > 0 },
                         estimatedBytes = einfo?.estimatedFileSize(),
+                        audioLanguage = einfo?.optJSONObject("audio")?.optJSONObject("tags")
+                            ?.optString("language")?.takeIf { it.isNotBlank() && it != "und" },
                     )
                 }
             }

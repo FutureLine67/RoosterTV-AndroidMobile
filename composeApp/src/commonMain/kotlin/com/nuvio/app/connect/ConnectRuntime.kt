@@ -40,6 +40,7 @@ object ConnectRuntime {
                 state is AuthState.Authenticated && !state.isAnonymous
             },
             activeProfileId = { ProfileRepository.activeProfileId },
+            profileLabel = { ProfileRepository.state.value.activeProfile?.name?.takeIf { it.isNotBlank() } },
             localPlayback = { ConnectPlaybackBridge.snapshot() },
             mediaSource = { ConnectPlaybackBridge.mediaSource() },
             onCutover = { ConnectLocalPlaybackGate.releaseForCutover?.invoke() },
@@ -65,8 +66,43 @@ object ConnectRuntime {
         controller.launch { openSheet() }
     }
 
+    /** Opens the Connect sheet for the player button. The sheet uses the active phone stream. */
+    fun openConnectSheet() {
+        controller.launch { openSheet() }
+    }
+
     /** True when the standard Cast route chooser can open on this device. */
     fun castAvailable(): Boolean = ConnectCastPlatform.isAvailable()
+
+    /** True when the native AirPlay picker can open on this device. */
+    fun airPlayAvailable(): Boolean = ConnectAirPlayPlatform.isAvailable()
+
+    /** Runs the Chromecast option in the Connect sheet with the active phone stream. */
+    fun castFromSheet(): Boolean {
+        val playback = ConnectPlaybackBridge.snapshot()
+        return castCurrentStream(
+            title = playback.title?.takeIf { it.isNotBlank() } ?: "Rooster TV",
+            isLive = playback.content?.kind == "live",
+            positionMs = playback.positionMs,
+        )
+    }
+
+    /** Runs the AirPlay option in the Connect sheet. Android has no AirPlay sender. */
+    fun airPlayFromSheet(): Boolean {
+        if (!ConnectAirPlayPlatform.isAvailable()) {
+            val message = "AirPlay is only available on iPhone and iPad. Use Chromecast or Rooster TV Connect on this phone."
+            NuvioToastController.show(message)
+            controller.reportError(message)
+            return false
+        }
+        val started = ConnectAirPlayPlatform.present(ConnectPlaybackBridge.snapshot().title.orEmpty())
+        if (!started) {
+            val message = "AirPlay is not available for this stream."
+            NuvioToastController.show(message)
+            controller.reportError(message)
+        }
+        return started
+    }
 
     /** Opens Cast or loads the active stream into the current Cast session. */
     fun castCurrentStream(title: String, isLive: Boolean, positionMs: Long): Boolean {

@@ -12,7 +12,8 @@ internal val PlayerScreenRuntime.contentLanguage: String?
 
 internal val PlayerScreenRuntime.preferredAudioLanguageTargets: List<String>
     get() = resolvePreferredAudioLanguageTargets(
-        preferredAudioLanguage = playerSettingsUiState.preferredAudioLanguage,
+        preferredAudioLanguage = if (activeStream?.addonId == "livetv-ondemand") AudioLanguageOption.DEVICE
+            else playerSettingsUiState.preferredAudioLanguage,
         secondaryPreferredAudioLanguage = playerSettingsUiState.secondaryPreferredAudioLanguage,
         deviceLanguages = DeviceLanguagePreferences.preferredLanguageCodes(),
         contentOriginalLanguage = contentLanguage,

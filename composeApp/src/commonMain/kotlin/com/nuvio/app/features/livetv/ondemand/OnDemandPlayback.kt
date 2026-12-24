@@ -1,6 +1,8 @@
 package com.nuvio.app.features.livetv.ondemand
 
 import com.nuvio.app.features.player.PlayerLaunch
+import com.nuvio.app.features.tmdb.TmdbService
+import kotlinx.coroutines.withTimeoutOrNull
 import com.nuvio.app.features.livetv.stalker.StalkerGateway
 import com.nuvio.app.features.livetv.player.LivePlayRequest
 import com.nuvio.stalker.StalkerStreamRef
@@ -13,8 +15,6 @@ import kotlinx.atomicfu.locks.synchronized
 import com.nuvio.app.features.watched.WatchedItem
 import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 import com.nuvio.app.features.streams.StreamLaunch
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.livetv.data.LiveTvPreferences
@@ -24,8 +24,6 @@ import com.nuvio.app.features.livetv.parental.ParentalControls
 internal object OnDemandPlayback {
     const val PROVIDER_ID = "livetv-ondemand"
 
-    /** Adult titles that have been played (their provider ids): never saved to Continue watching. */
-    private val neverSaved = MutableStateFlow<Set<String>>(emptySet())
     private data class PortalPlayback(val sourceId: String, val ref: StalkerStreamRef, val videoId: String)
     private val portalLock = SynchronizedObject()
     private val portalPlaying = mutableMapOf<String, PortalPlayback>()
@@ -69,14 +67,8 @@ internal object OnDemandPlayback {
 
     private fun baseId(item: VodItem) = "$PROVIDER_ID:${item.uid}"
 
-    fun markNeverSaved(item: VodItem) = neverSaved.update { it + baseId(item) }
-
-    /** True for an adult title's movie or episode, which Continue watching and Trakt/Simkl never get. */
-    fun neverSaves(videoId: String?): Boolean {
-        val v = videoId ?: return false
-        if (!v.startsWith("$PROVIDER_ID:")) return false
-        return neverSaved.value.any { v == it || v.startsWith("$it:") }
-    }
+    /** Private or unmatched provider titles have no catalog progress identity. */
+    fun neverSaves(videoId: String?): Boolean = videoId?.startsWith("$PROVIDER_ID:") == true
 
     /** The id a title is known by in the watched list: its TMDB match, else the provider's uid. */
     fun metaId(item: VodItem, match: VodMatch?): String =
@@ -104,20 +96,36 @@ internal object OnDemandPlayback {
     fun videoId(item: VodItem, episode: VodEpisode?): String =
         if (episode == null) "$PROVIDER_ID:${item.uid}" else "$PROVIDER_ID:${item.uid}:${episode.season}:${episode.episode}"
 
+    internal data class CatalogPlayback(val metaId: String, val videoId: String)
+
+    internal suspend fun catalogPlayback(item: VodItem, episode: VodEpisode?, match: VodMatch?): CatalogPlayback? {
+        val tmdb = (match?.tmdbId ?: item.tmdbId ?: withTimeoutOrNull(1500) {
+            OnDemandRepository.match(item)?.tmdbId
+        })?.toIntOrNull()?.takeIf { it > 0 } ?: return null
+        val tmdbId = "tmdb:$tmdb"
+        val mediaType = if (item.kind == VodKind.SERIES) "tv" else "movie"
+        val imdb = withTimeoutOrNull(2000) { TmdbService.tmdbToImdb(tmdb, mediaType) }
+        val canonical = imdb?.takeIf { it.matches(Regex("tt[0-9]+")) } ?: tmdbId
+        val video = if (episode == null) canonical else "$canonical:${episode.season}:${episode.episode}"
+        return CatalogPlayback(canonical, video)
+    }
+
     /** Source selection uses catalog identity only; it never opens the provider stream first. */
-    fun streamSelection(item: VodItem, episode: VodEpisode?, match: VodMatch?, profileId: Int): StreamLaunch? {
+    suspend fun streamSelection(item: VodItem, episode: VodEpisode?, match: VodMatch?, profileId: Int): StreamLaunch? {
         if (profileId != ProfileRepository.activeProfileId || profileId != LiveTvPreferences.activeProfile.value) return null
         if (OnDemandRepository.playlist(item.playlistId)?.let { it.enabled && it.importVod } != true) return null
         val category = "${item.kind.key}:${item.playlistId}:${item.categoryId}"
         val user = LiveTvPreferences.currentUserState()
         if (user.hidesVodCategory(category)) return null
         if (ParentalControls.isLocked("vod:$category", item.genre.orEmpty(), LiveTvPreferences.currentSettings(), user.lockedGroups)) return null
-        val tmdbId = (match?.tmdbId ?: item.tmdbId)?.takeIf { it.isNotBlank() }
-        val parentId = tmdbId?.let { "tmdb:$it" } ?: metaId(item, match)
-        val selectedVideoId = if (episode == null) parentId else "$parentId:${episode.season}:${episode.episode}"
+        val catalog = catalogPlayback(item, episode, match)
+        if (profileId != ProfileRepository.activeProfileId || profileId != LiveTvPreferences.activeProfile.value) return null
+        val parentId = catalog?.metaId ?: baseId(item)
+        val selectedVideoId = catalog?.videoId ?: videoId(item, episode)
         val title = match?.title ?: item.displayTitle
         OnDemandStreams.rememberTitle(parentId, selectedVideoId, title)
-        val resume = WatchProgressRepository.progressForVideo(videoId(item, episode))?.takeIf { it.isResumable }
+        val resume = (WatchProgressRepository.progressForVideo(selectedVideoId)
+            ?: WatchProgressRepository.progressForVideo(videoId(item, episode)))?.takeIf { it.isResumable }
         val poster = match?.poster?.takeIf { it.isNotBlank() } ?: item.icon
         return StreamLaunch(
             profileId = profileId, type = item.kind.key, videoId = selectedVideoId,
@@ -134,18 +142,23 @@ internal object OnDemandPlayback {
      * An [adult] title plays under its provider id only (not its TMDB match) and is never saved.
      */
     suspend fun launch(item: VodItem, episode: VodEpisode?, match: VodMatch?, profileId: Int, adult: Boolean = false): PlayerLaunch? {
-        if (adult) return launch(item, episode, null, profileId, adult = false)?.also { markNeverSaved(item) }?.copy(initialPositionMs = 0L, initialProgressFraction = null)
+        val identity = if (adult) null else catalogPlayback(item, episode, match)
+        if (profileId != ProfileRepository.activeProfileId) return null
         val ref = episode?.stalker ?: if (episode == null) item.stalker else null
         val portalStream = ref?.let { StalkerGateway.resolve(item.playlistId, it) }
         val url = portalStream?.url ?: (if (episode != null) episode.url else OnDemandRepository.movieUrl(item)) ?: return null
         if (StalkerGateway.isLocator(url)) return null
+        if (profileId != ProfileRepository.activeProfileId) return null
         val title = match?.title ?: item.displayTitle
-        val videoId = videoId(item, episode)
+        val providerVideoId = videoId(item, episode)
+        val videoId = identity?.videoId ?: providerVideoId
         if (ref != null) synchronized(portalLock) {
             portalPlaying.clear(); portalRetried.clear()
             portalPlaying[url] = PortalPlayback(item.playlistId, ref, videoId)
         }
-        val resume = WatchProgressRepository.progressForVideo(videoId)?.takeIf { it.isResumable }
+        val resume = if (adult) null else
+            (WatchProgressRepository.progressForVideo(videoId)
+                ?: WatchProgressRepository.progressForVideo(providerVideoId))?.takeIf { it.isResumable }
         val poster = match?.poster?.takeIf { it.isNotBlank() } ?: item.icon
         return PlayerLaunch(
             profileId = profileId,
@@ -166,10 +179,15 @@ internal object OnDemandPlayback {
             providerAddonId = PROVIDER_ID,
             contentType = item.kind.key,
             videoId = videoId,
-            parentMetaId = metaId(item, match),
+            parentMetaId = identity?.metaId ?: baseId(item),
             parentMetaType = item.kind.key,
             initialPositionMs = resume?.lastPositionMs?.takeIf { it > 0L } ?: 0L,
             initialProgressFraction = resume?.progressFraction?.takeIf { it > 0f },
+            stream = StreamItem(
+                url = url, name = title, addonId = PROVIDER_ID,
+                addonName = OnDemandRepository.playlist(item.playlistId)?.name ?: "On Demand",
+                playlistDownloadUid = item.uid, playlistDownloadEpisodeId = episode?.id,
+            ),
             sourceFilename = if (portalStream != null) null else url.substringBefore('?').substringAfterLast('/'),
         )
     }

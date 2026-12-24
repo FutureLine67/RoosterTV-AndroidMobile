@@ -164,7 +164,9 @@ class AndroidCastSender(context: Context) {
         refreshMediaState()
         pendingLoad?.let { request ->
             pendingLoad = null
-            load(request)
+            // Use the session handed to this callback; the SDK may not publish it as the current
+            // session yet, and load() would refuse the request as "not connected".
+            load(request, session)
         }
     }
 
@@ -221,33 +223,43 @@ class AndroidCastSender(context: Context) {
     }
 
     /**
-     * Opens the Cast SDK route chooser. Returns false when Cast is unavailable (for example on a
-     * device without Google Play services); Connect must remain fully usable in that case.
+     * Opens the route chooser for Cast devices. Returns false when Cast is unavailable (for example
+     * on a device without Google Play services) or the chooser cannot be shown; Connect must remain
+     * fully usable in that case.
+     *
+     * A bare MediaRouteButton is not attached to any window, so its showDialog() returns false
+     * without throwing. The chooser dialog works directly from the Activity context instead.
      */
     fun startDiscovery(activity: Activity? = null): Boolean {
         val context = castContext ?: return false
         _state.update { it.copy(connecting = true, error = null) }
         val host = activity ?: currentActivity?.get()
-        val shown = if (host != null) {
+        val shown = if (host != null && !host.isFinishing) {
             runCatching {
-                val button = androidx.mediarouter.app.MediaRouteButton(host)
-                com.google.android.gms.cast.framework.CastButtonFactory.setUpMediaRouteButton(host, button)
-                button.showDialog()
+                val dialog = androidx.mediarouter.app.MediaRouteChooserDialog(host)
+                dialog.routeSelector = context.mergedSelector ?: return@runCatching false
+                dialog.setOnDismissListener {
+                    // The chosen route starts its session asynchronously; keep pendingLoad so the
+                    // load runs when that session attaches. Only the waiting indicator is cleared.
+                    if (castContext?.sessionManager?.currentCastSession == null) {
+                        _state.update { state ->
+                            state.copy(
+                                connecting = false,
+                                playerState = if (state.connected) state.playerState else "disconnected",
+                            )
+                        }
+                    }
+                }
+                dialog.show()
                 true
-            }.getOrElse {
-                runCatching {
-                    val button = androidx.mediarouter.app.MediaRouteButton(host)
-                    com.google.android.gms.cast.framework.CastButtonFactory.setUpMediaRouteButton(host, button)
-                    button.performClick()
-                    true
-                }.getOrDefault(false)
-            }
+            }.getOrDefault(false)
         } else {
             false
         }
         if (!shown) {
-            // Without an Activity the SDK cannot show its route chooser. Keep the current session
-            // state and let the caller open discovery from an Activity-hosted Cast button.
+            pendingLoad = null
+            // Without an Activity the chooser cannot be shown. Keep the current session state and
+            // let the caller report that Cast could not open.
             _state.update { state ->
                 state.copy(
                     connecting = false,
@@ -263,9 +275,9 @@ class AndroidCastSender(context: Context) {
      * credentials, a supported media MIME type and a bounded plain-text title. Refuses to load when
      * no Cast session is connected; it never replaces an item implicitly.
      */
-    fun load(request: CastLoadRequest): Boolean {
-        val session = castContext?.sessionManager?.currentCastSession
-        if (session == null) {
+    fun load(request: CastLoadRequest, session: CastSession? = null): Boolean {
+        val active = session ?: castContext?.sessionManager?.currentCastSession
+        if (active == null) {
             _state.update { it.copy(error = "Connect to a Cast device first.") }
             return false
         }
@@ -274,7 +286,7 @@ class AndroidCastSender(context: Context) {
             _state.update { it.copy(error = validation) }
             return false
         }
-        val client = session.remoteMediaClient
+        val client = active.remoteMediaClient
         if (client == null) {
             _state.update { it.copy(error = "This Cast session cannot play media.") }
             return false

@@ -56,6 +56,7 @@ import com.nuvio.app.core.ui.collectMappedAsState
 import com.nuvio.app.features.usenet.UsenetRepository
 import com.nuvio.app.navigation.PosterNavigationState
 import com.nuvio.app.navigation.posterNavigationEntry
+import com.nuvio.app.connect.sanitized
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.auth.DeviceSessionRegistration
@@ -1003,6 +1004,13 @@ internal fun MainAppContent(
                 streamSubtitle = item.streamSubtitle,
                 providerName = item.providerName,
                 providerAddonId = item.providerAddonId,
+                stream = item.vodItemUid?.let { uid ->
+                    com.nuvio.app.features.streams.StreamItem(
+                        url = sourceUrl, name = item.streamTitle, addonName = item.providerName,
+                        addonId = com.nuvio.app.features.livetv.ondemand.OnDemandPlayback.PROVIDER_ID,
+                        playlistDownloadUid = uid,
+                    )
+                },
                 contentType = item.contentType,
                 videoId = item.videoId,
                 parentMetaId = item.parentMetaId,
@@ -1482,13 +1490,13 @@ internal fun MainAppContent(
                         videoId = videoId.ifBlank { "$parentMetaId:$seasonNumber:$episodeNumber" },
                         season = seasonNumber,
                         episode = episodeNumber,
-                    )
+                    ).sanitized()
                 } else {
                     com.nuvio.app.connect.ConnectContent(
                         kind = "movie",
                         catalogId = parentMetaId,
                         videoId = videoId.ifBlank { parentMetaId },
-                    )
+                    ).sanitized()
                 }
                 com.nuvio.app.connect.ConnectRuntime.openPlayOnTv(
                     content = content,

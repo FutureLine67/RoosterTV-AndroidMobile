@@ -36,10 +36,11 @@ object ConnectMediaRules {
             )
         }
         validateHttpsUrl(url)
+        // Guests may send X-* headers and a generic User-Agent. Authorization and Referer stay blocked.
         val guestCredentialHeader = active.headers.any { (rawKey, value) ->
             if (value.isBlank()) return@any false
             val key = canonicalHeaderName(rawKey) ?: return@any false
-            !key.startsWith("X-")
+            !key.startsWith("X-") && key != "User-Agent"
         }
         if (isGuest && guestCredentialHeader) {
             throw ConnectApiException(
@@ -52,7 +53,7 @@ object ConnectMediaRules {
             val key = canonicalHeaderName(rawKey) ?: continue
             if (value.isBlank() || value.length > 2048 ||
                 value.contains('\r') || value.contains('\n') ||
-                (isGuest && !key.startsWith("X-"))
+                (isGuest && !key.startsWith("X-") && key != "User-Agent")
             ) continue
             headers[key] = value
             if (headers.size == 8) break

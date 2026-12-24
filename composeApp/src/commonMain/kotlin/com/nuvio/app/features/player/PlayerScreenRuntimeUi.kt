@@ -447,17 +447,8 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 null
             },
             partyActive = partyActive,
-            onCastClick = if (com.nuvio.app.connect.ConnectRuntime.castAvailable()) {
-                {
-                    com.nuvio.app.connect.ConnectRuntime.castCurrentStream(
-                        title = liveTitleOr(title),
-                        isLive = isLiveTv,
-                        positionMs = playbackSnapshot.positionMs,
-                    )
-                }
-            } else {
-                null
-            },
+            // The rooster button always opens Rooster TV Connect: Send this stream, Chromecast, AirPlay.
+            onCastClick = { com.nuvio.app.connect.ConnectRuntime.openConnectSheet() },
             onTogglePlayback = { togglePlayback() },
             onSeekBack = { seekBy(-10_000L) },
             onSeekForward = { seekBy(10_000L) },
@@ -692,7 +683,10 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
         onNextEpisodeAutoPlayCountdownChanged = { nextEpisodeAutoPlayCountdown = it },
         onNextEpisodeAutoPlaySourceNameChanged = { nextEpisodeAutoPlaySourceName = it },
         showAudioModal = showAudioModal,
-        audioTracks = serverAudioTracks.ifEmpty { audioTracks },
+        audioTracks = serverAudioTracks.ifEmpty { audioTracks }.let { tracks ->
+            val device = DeviceLanguagePreferences.preferredLanguageCodes().firstOrNull()
+            if (device == null) tracks else tracks.sortedByDescending { audioTrackMatchesLanguage(it, device) }
+        },
         selectedAudioIndex = serverAudioTracks.firstOrNull { it.isSelected }?.index ?: selectedAudioIndex,
         onAudioTrackSelected = { index ->
             if (serverAudioTracks.isNotEmpty()) {
@@ -724,7 +718,10 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
         nightMode = playerSettingsUiState.nightMode,
         onNightModeChanged = { mode -> setNightMode(mode) },
         showSubtitleModal = showSubtitleModal,
-        subtitleTracks = serverSubtitleTracks.ifEmpty { subtitleTracks },
+        subtitleTracks = serverSubtitleTracks.ifEmpty { subtitleTracks }.let { tracks ->
+            val device = DeviceLanguagePreferences.preferredLanguageCodes().firstOrNull()
+            if (device == null) tracks else tracks.sortedByDescending { subtitleTrackMatchesLanguage(it, device) }
+        },
         selectedSubtitleIndex = if (serverSubtitleTracks.isEmpty()) {
             selectedSubtitleIndex
         } else {

@@ -91,10 +91,11 @@ object StreamAutoPlaySelector {
     ): StreamAutoPlayEvaluation {
         if (streams.isEmpty()) return StreamAutoPlayEvaluation()
 
+        val languageSafeStreams = streams.filter(com.nuvio.app.features.livetv.ondemand.OnDemandStreams::canAutoPlay)
         val sourceScopedStreams = when (source) {
-            StreamAutoPlaySource.ALL_SOURCES -> streams
-            StreamAutoPlaySource.INSTALLED_ADDONS_ONLY -> streams.filter { it.serverTarget != null || it.addonName in installedAddonNames }
-            StreamAutoPlaySource.ENABLED_PLUGINS_ONLY -> streams.filter { it.addonName !in installedAddonNames }
+            StreamAutoPlaySource.ALL_SOURCES -> languageSafeStreams
+            StreamAutoPlaySource.INSTALLED_ADDONS_ONLY -> languageSafeStreams.filter { it.serverTarget != null || it.addonName in installedAddonNames }
+            StreamAutoPlaySource.ENABLED_PLUGINS_ONLY -> languageSafeStreams.filter { it.addonName !in installedAddonNames }
         }.filterNot {
             // Live TV fork: provider copies (On Demand) aren't picked automatically, except to carry
             // on a show you are already watching from your provider (same binge group), or when

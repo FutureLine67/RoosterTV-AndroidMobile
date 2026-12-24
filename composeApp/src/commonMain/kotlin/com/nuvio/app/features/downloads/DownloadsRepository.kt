@@ -234,6 +234,7 @@ object DownloadsRepository {
             folder = folder,
             playlistSource = playlistSource,
             vodCategory = vodCategory ?: playlistSource?.categoryUid,
+            vodItemUid = stream.playlistDownloadUid ?: playlistSource?.itemUid,
         )
 
         currentItems.add(0, item)

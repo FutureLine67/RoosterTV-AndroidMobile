@@ -44,7 +44,11 @@ internal actual fun rememberPlaylistDownloadFolderPicker(
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("playlist_download_folders", Context.MODE_PRIVATE) }
     var folder by remember(profileId) {
-        mutableStateOf(prefs.getString("uri_$profileId", null)?.let { uri ->
+        mutableStateOf(prefs.getString("uri_$profileId", null)?.takeIf { uri ->
+            context.contentResolver.persistedUriPermissions.any { grant ->
+                grant.uri.toString() == uri && grant.isReadPermission && grant.isWritePermission
+            }
+        }?.let { uri ->
             prefs.getString("label_$profileId", null)?.let { DownloadFolder(uri, it) }
         })
     }

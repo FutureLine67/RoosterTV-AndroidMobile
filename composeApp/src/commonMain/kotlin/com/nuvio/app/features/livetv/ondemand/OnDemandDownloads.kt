@@ -87,7 +87,7 @@ internal fun rememberPlaylistDownloadAction(
                         selection = prepared
                         return@LaunchedEffect
                     }
-                    enqueuePlaylistDownload(prepared, requireNotNull(folder), title, poster)
+                    enqueuePlaylistDownload(prepared, requireNotNull(folder), title, poster, profileId)
                 }
             }
         } catch (cancelled: CancellationException) {
@@ -164,17 +164,21 @@ private suspend fun enqueuePlaylistDownload(
     folder: DownloadFolder,
     title: String,
     poster: String?,
+    profileId: Int,
 ): String {
     val item = selection.item
     val episode = selection.episode
     val stream = StreamItem(
         url = selection.url, name = item.displayTitle, addonName = selection.playlistName, addonId = OnDemandStreams.GROUP_ID,
+        playlistDownloadUid = item.uid, playlistDownloadEpisodeId = episode?.id,
         behaviorHints = StreamBehaviorHints(proxyHeaders = StreamProxyHeaders(request = selection.headers)),
     )
-    if (selection.adult) OnDemandPlayback.markNeverSaved(item)
+    if (profileId != ProfileRepository.activeProfileId) return getString(Res.string.playlist_download_unavailable)
+    val identity = if (selection.adult) null else OnDemandPlayback.catalogPlayback(item, episode, null)
+    if (profileId != ProfileRepository.activeProfileId) return getString(Res.string.playlist_download_unavailable)
     return DownloadsRepository.enqueueFromStream(
-        contentType = item.kind.key, videoId = OnDemandPlayback.videoId(item, episode),
-        parentMetaId = OnDemandPlayback.metaId(item, null), parentMetaType = item.kind.key,
+        contentType = item.kind.key, videoId = identity?.videoId ?: OnDemandPlayback.videoId(item, episode),
+        parentMetaId = identity?.metaId ?: OnDemandPlayback.metaId(item, null), parentMetaType = item.kind.key,
         title = title, logo = null, poster = poster, background = null,
         seasonNumber = episode?.season, episodeNumber = episode?.episode, episodeTitle = episode?.title,
         episodeThumbnail = episode?.image, stream = stream, folder = folder,

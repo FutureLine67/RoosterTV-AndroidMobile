@@ -32,3 +32,8 @@ actual object ConnectCastPlatform {
         sender?.disconnect()
     }
 }
+
+actual object ConnectAirPlayPlatform {
+    actual fun isAvailable(): Boolean = false
+    actual fun present(title: String): Boolean = false
+}

@@ -117,6 +117,7 @@ data class VodEpisode(
     val durationSecs: Int? = null,
     val stalker: StalkerStreamRef? = null,
     val estimatedBytes: Long? = null,
+    val audioLanguage: String? = null,
 )
 
 /** What the provider says about a movie or series. */

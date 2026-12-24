@@ -87,9 +87,10 @@ internal fun PlayerToolbar(
         }
         if (onCastClick != null) {
             PlayerAction(
-                description = "Cast",
-                icon = Icons.Rounded.Cast,
+                description = "Rooster TV Connect",
+                painter = appIconPainter(AppIconResource.RoosterConnect),
                 onClick = onCastClick,
+                tint = Color.Unspecified,
             )
         }
         PlayerAction(

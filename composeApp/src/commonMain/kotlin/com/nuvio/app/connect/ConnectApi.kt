@@ -29,7 +29,7 @@ import kotlinx.serialization.json.putJsonObject
  * call and are only placed in the Authorization header. No token is ever added to a URL.
  */
 interface ConnectApi {
-    suspend fun directory(accountToken: String): DirectoryResult
+    suspend fun directory(accountToken: String, controllerId: String? = null): DirectoryResult
     suspend fun claimGuest(accountToken: String?, body: JsonObject): GuestGrantResult
     suspend fun acquire(token: String, body: JsonObject): LeaseResult
     suspend fun renew(token: String, body: JsonObject): LeaseResult
@@ -123,8 +123,14 @@ class HttpConnectApi(
         call(HttpMethod.Post, path, token, body)
     }
 
-    override suspend fun directory(accountToken: String): DirectoryResult =
-        json.decodeFromJsonElement(DirectoryResult.serializer(), call(HttpMethod.Get, "receivers", accountToken))
+    override suspend fun directory(accountToken: String, controllerId: String?): DirectoryResult {
+        // The service only reports block state for this controller when it is named in the query.
+        val query = if (controllerId.isNullOrBlank()) "" else "?controllerId=${encodeURIComponent(controllerId)}"
+        return json.decodeFromJsonElement(
+            DirectoryResult.serializer(),
+            call(HttpMethod.Get, "receivers$query", accountToken),
+        )
+    }
 
     override suspend fun claimGuest(accountToken: String?, body: JsonObject): GuestGrantResult =
         post(accountToken, "challenges/claim", body, GuestGrantResult.serializer())
@@ -155,10 +161,7 @@ class HttpConnectApi(
 
     override suspend fun state(token: String, receiverId: String, controllerId: String?): ConnectSnapshot {
         val query = if (controllerId.isNullOrBlank()) "" else "?controllerId=${encodeURIComponent(controllerId)}"
-        return json.decodeFromJsonElement(
-            ConnectSnapshot.serializer(),
-            call(HttpMethod.Get, "state/${encodeURIComponent(receiverId)}$query", token),
-        )
+        return decodeConnectSnapshot(call(HttpMethod.Get, "state/${encodeURIComponent(receiverId)}$query", token))
     }
 
     override suspend fun waitState(token: String, body: JsonObject): StateResult =
@@ -191,7 +194,7 @@ class HttpConnectApi(
 
 /** Helpers shared by the controller and tests for safe Connect JSON request bodies. */
 object ConnectBodies {
-    fun guestClaim(controllerId: String, installationSecret: String, code: String? = null, qrHandle: String? = null, requestId: String = connectRequestId("claim")): JsonObject =
+    fun guestClaim(controllerId: String, installationSecret: String, code: String? = null, qrHandle: String? = null, requestId: String = connectRequestId("claim"), profileName: String? = null): JsonObject =
         buildJsonObject {
             put("v", 1)
             put("requestId", requestId)
@@ -199,6 +202,7 @@ object ConnectBodies {
             put("installationSecret", installationSecret)
             if (code != null) put("code", code)
             if (qrHandle != null) put("qrHandle", qrHandle)
+            ConnectIds.text(profileName)?.let { put("profileName", it) }
         }
 
     fun acquire(
@@ -250,7 +254,7 @@ object ConnectBodies {
         put("receiverId", receiverId)
         put("generation", generation)
         put("controllerId", controllerId)
-        put("content", json.encodeToJsonElement(ConnectContent.serializer(), content))
+        put("content", json.encodeToJsonElement(ConnectContent.serializer(), content.sanitized()))
         putJsonObject("descriptor") {
             put("kind", descriptor.kind)
             put("url", descriptor.url)
@@ -280,6 +284,7 @@ object ConnectBodies {
         audioLanguage: String? = null,
         requestId: String = connectRequestId("prep"),
         json: Json = ConnectJson,
+        profileName: String? = null,
     ): JsonObject = buildJsonObject {
         put("v", 1)
         put("requestId", requestId)
@@ -293,13 +298,18 @@ object ConnectBodies {
         if (mode == "handoff") {
             if (positionMs != null) put("positionMs", positionMs)
             if (mediaRef != null) put("mediaRef", mediaRef)
-            if (next != null) put("next", json.encodeToJsonElement(ConnectNext.serializer(), next))
+            if (next != null) {
+                // The prepared successor carries the same safe ids as the item itself.
+                val safeNext = next.copy(content = next.content.sanitized())
+                put("next", json.encodeToJsonElement(ConnectNext.serializer(), safeNext))
+            }
         }
         if (profileId != null) put("profileId", profileId)
         if (viewerRef != null) put("viewerRef", viewerRef)
-        if (audioLanguage != null) put("audioLanguage", audioLanguage)
+        ConnectIds.text(profileName)?.let { put("profileName", it) }
+        ConnectIds.language(audioLanguage)?.let { put("audioLanguage", it) }
         if (preview != null) put("preview", json.encodeToJsonElement(ConnectPreview.serializer(), preview))
-        put("content", json.encodeToJsonElement(ConnectContent.serializer(), content))
+        put("content", json.encodeToJsonElement(ConnectContent.serializer(), content.sanitized()))
     }
 
     fun commit(
@@ -383,4 +393,14 @@ internal val ConnectJson: Json = Json {
     ignoreUnknownKeys = true
     explicitNulls = false
     encodeDefaults = false
+}
+
+/**
+ * `GET state` returns `{ snapshot, full, serverTimeMs }`, the same envelope as `state/wait`.
+ * A payload without a `snapshot` field is decoded as the snapshot itself.
+ */
+internal fun decodeConnectSnapshot(result: JsonElement): ConnectSnapshot {
+    val wrapper = result as? JsonObject
+    val snapshot = wrapper?.get("snapshot") ?: result
+    return ConnectJson.decodeFromJsonElement(ConnectSnapshot.serializer(), snapshot)
 }

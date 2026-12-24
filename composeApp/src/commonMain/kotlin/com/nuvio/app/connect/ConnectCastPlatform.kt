@@ -9,3 +9,12 @@ expect object ConnectCastPlatform {
     fun castOrOpenChooser(request: ConnectCastRequest): Boolean
     fun disconnect()
 }
+
+/**
+ * Platform bridge to the native AirPlay route picker. Android has no AirPlay sender, so the
+ * option tells the user that AirPlay needs an iPhone or iPad.
+ */
+expect object ConnectAirPlayPlatform {
+    fun isAvailable(): Boolean
+    fun present(title: String): Boolean
+}

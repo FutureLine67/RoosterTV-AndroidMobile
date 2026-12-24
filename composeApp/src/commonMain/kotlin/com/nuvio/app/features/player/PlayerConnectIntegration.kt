@@ -1,11 +1,13 @@
 package com.nuvio.app.features.player
 
 import com.nuvio.app.connect.ConnectContent
+import com.nuvio.app.connect.ConnectIds
 import com.nuvio.app.connect.ConnectLocalPlayback
 import com.nuvio.app.connect.ConnectMediaSource
 import com.nuvio.app.connect.ConnectPlaybackBridge
 import com.nuvio.app.connect.ConnectTrack
 import com.nuvio.app.connect.ConnectTracks
+import com.nuvio.app.connect.sanitized
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -61,19 +63,19 @@ internal fun PlayerScreenRuntime.connectContent(): ConnectContent {
             kind = "live",
             stationId = activeVideoId?.takeIf { it.isNotBlank() } ?: parentMetaId,
             feed = "main",
-        )
+        ).sanitized()
         "episode" -> ConnectContent(
             kind = "episode",
             catalogId = parentMetaId,
             videoId = activeVideoId ?: "$parentMetaId:${activeSeasonNumber}:${activeEpisodeNumber}",
             season = activeSeasonNumber,
             episode = activeEpisodeNumber,
-        )
+        ).sanitized()
         else -> ConnectContent(
             kind = "movie",
             catalogId = parentMetaId,
             videoId = activeVideoId?.takeIf { it.isNotBlank() } ?: parentMetaId,
-        )
+        ).sanitized()
     }
 }
 
@@ -110,9 +112,11 @@ internal fun PlayerScreenRuntime.connectTracksSnapshot(): ConnectTracks {
 
 internal fun PlayerScreenRuntime.publishConnectPlayback() {
     val content = connectContent()
-    val selectedAudioLanguage = audioTracks.firstOrNull {
-        it.isSelected || it.index == selectedAudioIndex
-    }?.language?.take(16)?.takeIf { it.isNotBlank() }
+    // The service accepts only BCP-47-like language tags; raw track values such as a language
+    // name or "en_US" would reject the whole prepare request.
+    val selectedAudioLanguage = ConnectIds.language(
+        audioTracks.firstOrNull { it.isSelected || it.index == selectedAudioIndex }?.language,
+    )
     ConnectPlaybackBridge.updateMediaSource(connectMediaSource())
     ConnectPlaybackBridge.update(
         ConnectLocalPlayback(

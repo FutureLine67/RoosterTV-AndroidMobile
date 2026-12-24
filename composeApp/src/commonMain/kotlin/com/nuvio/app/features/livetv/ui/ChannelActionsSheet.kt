@@ -1,5 +1,6 @@
 package com.nuvio.app.features.livetv.ui
 
+import com.nuvio.app.connect.sanitized
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.ui.AppIconResource
 import com.nuvio.app.core.ui.DialogButton
 import com.nuvio.app.core.ui.DialogButtonStyle
 import com.nuvio.app.core.ui.DialogButtons
@@ -53,6 +55,7 @@ import com.nuvio.app.core.ui.NuvioInputField
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.NuvioTokens
+import com.nuvio.app.core.ui.appIconPainter
 import com.nuvio.app.core.ui.dismissNuvioBottomSheet
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.livetv.data.LiveTvPreferences
@@ -135,14 +138,14 @@ internal fun ChannelActionsSheet(
             NuvioBottomSheetActionRow(title = stringResource(Res.string.action_play), icon = Icons.Filled.PlayArrow, onClick = { close(onPlay) })
             NuvioBottomSheetActionRow(
                 title = "Play on TV",
-                icon = Icons.Filled.PlayArrow,
+                painter = appIconPainter(AppIconResource.RoosterConnect),
                 onClick = {
                     com.nuvio.app.connect.ConnectRuntime.openPlayOnTv(
                         content = com.nuvio.app.connect.ConnectContent(
                             kind = "live",
                             stationId = channel.key,
                             feed = "main",
-                        ),
+                        ).sanitized(),
                         title = channel.name,
                     )
                     close()

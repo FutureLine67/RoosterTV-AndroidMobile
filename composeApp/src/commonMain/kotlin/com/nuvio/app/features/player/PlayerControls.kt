@@ -532,10 +532,10 @@ private fun PlayerHeader(
                     }
                     if (onCastClick != null) {
                         PlayerHeaderIconButton(
-                            icon = Icons.Rounded.Cast,
-                            contentDescription = "Cast",
+                            painter = appIconPainter(AppIconResource.RoosterConnect),
+                            contentDescription = "Rooster TV Connect",
                             buttonSize = metrics.headerIconSize + 16.dp,
-                            iconSize = metrics.headerIconSize,
+                            iconSize = metrics.headerIconSize * 1.5f,
                             onClick = onCastClick,
                         )
                     }
@@ -575,7 +575,8 @@ private fun PlayerHeader(
 
 @Composable
 internal fun PlayerHeaderIconButton(
-    icon: ImageVector,
+    icon: ImageVector? = null,
+    painter: Painter? = null,
     contentDescription: String,
     buttonSize: androidx.compose.ui.unit.Dp,
     iconSize: androidx.compose.ui.unit.Dp,
@@ -590,12 +591,21 @@ internal fun PlayerHeaderIconButton(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = tint,
-            modifier = Modifier.size(iconSize),
-        )
+        if (painter != null) {
+            Icon(
+                painter = painter,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(iconSize),
+            )
+        } else if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(iconSize),
+            )
+        }
     }
 }
 
