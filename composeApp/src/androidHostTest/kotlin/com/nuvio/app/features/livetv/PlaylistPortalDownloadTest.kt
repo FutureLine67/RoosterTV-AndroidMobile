@@ -29,7 +29,6 @@ import com.nuvio.stalker.StalkerContentKind
 import com.nuvio.stalker.StalkerMediaAuthorization
 import com.nuvio.stalker.StalkerStreamRef
 import com.nuvio.vpn.android.VpnPlaybackProtection
-import com.nuvio.vpn.core.VpnPreferences
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -82,13 +81,17 @@ class PlaylistPortalDownloadTest {
     @Before fun setup() {
         val context = RuntimeEnvironment.getApplication()
         // Match the VPN module's package-private fixture setup without widening production APIs.
-        VpnPlaybackProtection::class.java.getDeclaredMethod("initialize", Context::class.java)
-            .apply { isAccessible = true }.invoke(null, context)
+        // Play Store builds carry a direct stub and no VPN settings, so this runs only where present.
+        runCatching {
+            VpnPlaybackProtection::class.java.getDeclaredMethod("initialize", Context::class.java)
+                .apply { isAccessible = true }.invoke(null, context)
+            val settingsClass = Class.forName("com.nuvio.vpn.android.AndroidVpnSettings")
+            val vpnSettings = settingsClass.getDeclaredConstructor(Context::class.java).apply { isAccessible = true }.newInstance(context)
+            val preferencesClass = Class.forName("com.nuvio.vpn.core.VpnPreferences")
+            settingsClass.getDeclaredMethod("save", preferencesClass).apply { isAccessible = true }
+                .invoke(vpnSettings, preferencesClass.getMethod("defaults").invoke(null))
+        }
         VpnPlaybackProtection.setActiveUserProfile(1)
-        val settingsClass = Class.forName("com.nuvio.vpn.android.AndroidVpnSettings")
-        val vpnSettings = settingsClass.getDeclaredConstructor(Context::class.java).apply { isAccessible = true }.newInstance(context)
-        settingsClass.getDeclaredMethod("save", VpnPreferences::class.java).apply { isAccessible = true }
-            .invoke(vpnSettings, VpnPreferences.defaults())
         identity = StalkerGateway.sourceIdentity(source)
         catalogItem = VodItem("portal", VodKind.MOVIE, "movie-1", "Synthetic movie", null, "films", "mp4", null, null, null, 0,
             stalker = StalkerStreamRef(StalkerContentKind.VOD, "movie-1", "ffmpeg synthetic-command", sourceIdentity = identity))

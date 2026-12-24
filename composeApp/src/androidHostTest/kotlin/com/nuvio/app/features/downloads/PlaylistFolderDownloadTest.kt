@@ -42,7 +42,12 @@ class PlaylistFolderDownloadTest {
     private val video get() = javaClass.getResourceAsStream("/autosync/video_tx3g.mp4")!!.use { it.readBytes() }
 
     @Before fun mount() {
-        org.robolectric.Robolectric.setupContentProvider(com.nuvio.vpn.android.VpnInitializationProvider::class.java)
+        // Full builds carry the VPN init provider; Play Store builds have none.
+        runCatching {
+            org.robolectric.Robolectric.setupContentProvider(
+                Class.forName("com.nuvio.vpn.android.VpnInitializationProvider").asSubclass(android.content.ContentProvider::class.java),
+            )
+        }
         provider = TestDriveProvider()
         provider.attachInfo(context, ProviderInfo().apply {
             authority = AUTHORITY

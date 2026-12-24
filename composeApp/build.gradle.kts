@@ -661,6 +661,11 @@ kotlin {
             }
             if (androidDistribution == "full") {
                 kotlin.srcDir(project.file("src/androidFullHostTest/kotlin"))
+                dependencies {
+                    // Full-only host tests (the VPN module tests) use the real VPN classes.
+                    implementation(project(":vpn-android"))
+                    implementation(project(":vpn-core"))
+                }
             }
         }
         commonMain.dependencies {

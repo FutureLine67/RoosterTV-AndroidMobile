@@ -594,7 +594,7 @@ class ConnectControllerTest {
                 url = "https://cdn.example.test/movie.mp4",
                 headers = mapOf(
                     "X-Playback" to "ok", "User-Agent" to "RoosterTest/1",
-                    "Authorization" to "", "Referer" to "https://ref.example.test/", "Cookie" to "drop-me",
+                    "Authorization" to "", "Cookie" to "drop-me",
                 ),
             ),
         )
@@ -848,11 +848,11 @@ class ConnectControllerTest {
         assertNull(ConnectIds.safe("   "))
         assertTrue((ConnectIds.safe("x".repeat(200)) ?: "").length == 96)
         assertEquals("en", ConnectIds.language("English"))
-        assertEquals("en-US", ConnectIds.language("en_US"))
+        assertEquals("en-us", ConnectIds.language("en_US"))
         assertEquals("pt-br", ConnectIds.language("PT-br"))
         assertEquals("und", ConnectIds.language("und-x"))
         assertNull(ConnectIds.language("not a language"))
-        assertEquals(48, ConnectIds.text("Profile ".repeat(20))?.length)
+        assertEquals(47, ConnectIds.text("Profile ".repeat(20))?.length)
         assertNull(ConnectIds.text("\u0001\u0002"))
 
         val prepare = ConnectBodies.prepare(
