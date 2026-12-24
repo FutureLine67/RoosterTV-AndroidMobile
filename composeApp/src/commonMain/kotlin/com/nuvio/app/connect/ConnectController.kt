@@ -133,13 +133,14 @@ class ConnectController(
         }
         val result = api.directory(token, controllerId)
         _ui.update { state ->
+            val receivers = collapseDuplicateReceivers(result.receivers, state.selectedReceiver?.receiverId)
             val selected = state.selectedReceiver?.let { current ->
-                result.receivers.firstOrNull { it.receiverId == current.receiverId } ?: current
+                receivers.firstOrNull { it.receiverId == current.receiverId } ?: current
             }
             state.copy(
                 signedIn = true,
                 mode = if (state.mode == ConnectMode.Guest) state.mode else ConnectMode.Account,
-                directory = result.receivers,
+                directory = receivers,
                 selectedReceiver = selected,
             )
         }
@@ -1162,6 +1163,34 @@ class ConnectController(
             )
         }
     }
+}
+
+/**
+ * A reinstall of the TV app creates a new receiver row; the old one stays offline forever and
+ * looks like the same TV listed twice. When rows share name, platform and product, keep only
+ * the best one unless every row of that group is online (two real TVs of the same model).
+ */
+internal fun collapseDuplicateReceivers(
+    receivers: List<ReceiverSummary>,
+    selectedId: String? = null,
+): List<ReceiverSummary> {
+    val groups = receivers.groupBy {
+        Triple(
+            it.name.trim().lowercase(),
+            it.platform.trim().lowercase(),
+            it.product.trim().lowercase(),
+        )
+    }
+    val hidden = mutableSetOf<String>()
+    for (group in groups.values) {
+        if (group.size < 2 || group.all { it.status == "available" }) continue
+        val keep = group.firstOrNull { it.receiverId == selectedId && it.status == "available" }
+            ?: group.firstOrNull { it.status == "available" }
+            ?: group.firstOrNull { it.receiverId == selectedId }
+            ?: group.maxByOrNull { it.lastContactAtMs ?: it.lastUsedAtMs ?: 0L }
+        group.forEach { if (it.receiverId != keep?.receiverId) hidden += it.receiverId }
+    }
+    return receivers.filter { it.receiverId !in hidden }
 }
 
 internal val NAVIGATION_ACTIONS = setOf("up", "down", "left", "right", "select", "back", "appHome")

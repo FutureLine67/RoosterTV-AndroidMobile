@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -52,6 +53,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
@@ -61,11 +64,67 @@ import com.nuvio.app.core.ui.AppIconResource
 import com.nuvio.app.core.ui.appIconPainter
 
 /**
- * Global entry for Rooster TV Connect. It stays above individual screens so both "Play on TV"
- * and the separate "Rooster TV Remote" are reachable without choosing media first.
+ * The Rooster TV Connect button: the rooster logo in a round button with a warm orange
+ * shadow, used on the app chrome and in the player toolbar.
  */
 @Composable
-fun ConnectOverlayHost(modifier: Modifier = Modifier) {
+fun RoosterConnectButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 48.dp,
+    contentDescription: String = "Rooster TV Connect",
+) {
+    val glow = Color(0xFFFF7A18)
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            glow.copy(alpha = 0.88f),
+                            glow.copy(alpha = 0.34f),
+                            Color.Transparent,
+                        ),
+                    ),
+                ),
+        )
+        Box(
+            modifier = Modifier
+                .size(size * 0.8f)
+                .shadow(
+                    elevation = size * 0.22f,
+                    shape = CircleShape,
+                    ambientColor = glow,
+                    spotColor = glow,
+                )
+                .clip(CircleShape)
+                .background(Color(0xFF191A1F)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = appIconPainter(AppIconResource.RoosterConnect),
+                contentDescription = contentDescription,
+                tint = Color.Unspecified,
+                modifier = Modifier.size(size * 0.76f),
+            )
+        }
+    }
+}
+
+/**
+ * Global entry for Rooster TV Connect: one rooster button that opens the Connect sheet with
+ * the stream handoff, Chromecast, AirPlay, paired TVs and the remote. The sheet itself is
+ * hosted here too, so it still opens from the player toolbar where [showButton] is false.
+ */
+@Composable
+fun ConnectOverlayHost(modifier: Modifier = Modifier, showButton: Boolean = true) {
     val controller = ConnectRuntime.controller
     val ui by controller.ui.collectAsState()
     var code by remember { mutableStateOf("") }
@@ -75,39 +134,12 @@ fun ConnectOverlayHost(modifier: Modifier = Modifier) {
         onDispose { }
     }
 
-    Box(modifier = modifier) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            tonalElevation = 6.dp,
-            shadowElevation = 4.dp,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(
-                    onClick = {
-                        controller.launch {
-                            openSheet()
-                            ui.remoteVisible // no media request
-                        }
-                    },
-                ) {
-                    Icon(
-                        painter = appIconPainter(AppIconResource.RoosterConnect),
-                        contentDescription = null,
-                        tint = Color.Unspecified,
-                        modifier = Modifier.size(24.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Play on TV")
-                }
-                TextButton(
-                    onClick = {
-                        controller.showRemote()
-                        controller.launch {
-                            if (controller.ui.value.mode == ConnectMode.Account) refreshDirectory()
-                        }
-                    },
-                ) { Text("Remote") }
-            }
+    if (showButton) {
+        Box(modifier = modifier.statusBarsPadding().padding(top = 6.dp, end = 10.dp)) {
+            RoosterConnectButton(
+                onClick = { controller.launch { openSheet() } },
+                size = 58.dp,
+            )
         }
     }
 

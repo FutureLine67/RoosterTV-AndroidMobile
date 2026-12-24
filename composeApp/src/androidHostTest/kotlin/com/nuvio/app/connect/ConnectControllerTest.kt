@@ -875,4 +875,24 @@ class ConnectControllerTest {
         c.openSheet()
         assertEquals("phone_test", api.lastDirectoryControllerId)
     }
+
+    @Test
+    fun directoryCollapsesStaleDuplicateReceivers() {
+        val stale = ReceiverSummary(
+            receiverId = "rcv_old", name = "AOSP TV on x86", platform = "android", product = "sdk_gphone",
+            presence = "offline", status = "offline", lastContactAtMs = 100L,
+        )
+        val live = stale.copy(
+            receiverId = "rcv_new", presence = "online", status = "available", lastContactAtMs = 200L,
+        )
+        val otherOnline = stale.copy(
+            receiverId = "rcv_other", presence = "online", status = "available", lastContactAtMs = 300L,
+        )
+        assertEquals(listOf("rcv_new"), collapseDuplicateReceivers(listOf(live, stale)).map { it.receiverId })
+        assertEquals(listOf("rcv_old"), collapseDuplicateReceivers(listOf(stale)).map { it.receiverId })
+        assertEquals(
+            listOf("rcv_new", "rcv_other"),
+            collapseDuplicateReceivers(listOf(live, otherOnline)).map { it.receiverId },
+        )
+    }
 }

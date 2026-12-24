@@ -135,25 +135,43 @@ internal fun PlayerScreenRuntime.publishConnectPlayback() {
 
 /**
  * Called at the cutover boundary only: after the TV has approved and prepared the request, and
- * immediately before the phone asks the TV to commit. Pauses and flushes local progress; the
- * player stays loaded so a failed commit can resume it without reopening the stream.
+ * immediately before the phone asks the TV to commit. Fully stops local playback by taking the
+ * player surface out of composition, which releases the engine and closes its stream
+ * connection. Many IPTV providers allow one connection per line, so a paused phone player that
+ * still holds the stream would make the TV go black after it starts. A failed commit reopens
+ * the stream at the saved position.
  */
 internal suspend fun PlayerScreenRuntime.releaseForConnectCutover() = withContext(Dispatchers.Main.immediate) {
     connectResumeAfterCutover = shouldPlay || playbackSnapshot.isPlaying
+    connectResumePositionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
     connectCutoverReleased = true
     cancelNextEpisodeAutoPlay()
+    cancelLiveEndReconnect(resetAttempts = true)
     flushWatchProgress()
     shouldPlay = false
     playerController?.pause()
+    playerController = null
+    playerControllerSourceUrl = null
+    connectLocalDetached = true
+    initialLoadCompleted = true
+    playbackSnapshot = playbackSnapshot.copy(isPlaying = false, isLoading = false, isEnded = false)
     publishConnectPlayback()
 }
 
 internal suspend fun PlayerScreenRuntime.restoreAfterFailedConnectCutover() = withContext(Dispatchers.Main.immediate) {
     if (!connectCutoverReleased) return@withContext
     connectCutoverReleased = false
+    val resumePositionMs = connectResumePositionMs
+    connectResumePositionMs = 0L
+    // Live TV has no position to keep; VOD reopens where it stopped.
+    if (resumePositionMs > 0L && !isLiveTv && !isContinuousLivePlayback) {
+        activeInitialPositionMs = resumePositionMs
+        activeInitialProgressFraction = null
+        initialSeekApplied = false
+    }
+    connectLocalDetached = false
     if (connectResumeAfterCutover) {
         shouldPlay = true
-        playerController?.play()
     }
     connectResumeAfterCutover = false
     publishConnectPlayback()

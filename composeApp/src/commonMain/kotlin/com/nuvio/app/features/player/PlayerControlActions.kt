@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nuvio.app.connect.RoosterConnectButton
 import com.nuvio.app.core.ui.AppIconResource
 import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.appIconPainter
@@ -66,6 +67,7 @@ internal fun PlayerToolbar(
     onPartyClick: (() -> Unit)? = null,
     partyActive: Boolean = false,
     onCastClick: (() -> Unit)? = null,
+    onChromecastClick: (() -> Unit)? = null,
     onSwitchEngineClick: (() -> Unit)? = null,
 ) {
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -85,12 +87,17 @@ internal fun PlayerToolbar(
                 tint = if (partyActive) MaterialTheme.colorScheme.primary else Color.White,
             )
         }
-        if (onCastClick != null) {
+        if (onChromecastClick != null) {
             PlayerAction(
-                description = "Rooster TV Connect",
-                painter = appIconPainter(AppIconResource.RoosterConnect),
+                description = "Chromecast",
+                icon = Icons.Rounded.Cast,
+                onClick = onChromecastClick,
+            )
+        }
+        if (onCastClick != null) {
+            RoosterConnectButton(
                 onClick = onCastClick,
-                tint = Color.Unspecified,
+                size = 48.dp,
             )
         }
         PlayerAction(

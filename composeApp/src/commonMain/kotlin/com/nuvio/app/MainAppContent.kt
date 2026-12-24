@@ -2711,10 +2711,15 @@ internal fun MainAppContent(
                     .zIndex(15f),
             )
 
+            // The rooster button sits on the app chrome only. In the player it lives in the
+            // toolbar next to the Chromecast button, so it appears with the other controls.
+            // The host also carries the Connect sheet, which must open from the player too.
             com.nuvio.app.connect.ConnectOverlayHost(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .zIndex(14f),
+                showButton = currentRoute !is PlayerRoute && currentRoute !is StreamRoute &&
+                    currentRoute !is PartyRoute && currentRoute !is LiveTvMultiviewRoute,
             )
 
             NuvioToastHost(

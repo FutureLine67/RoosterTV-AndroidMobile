@@ -111,6 +111,7 @@ internal fun PlayerControlsShell(
     onPartyClick: (() -> Unit)? = null,
     partyActive: Boolean = false,
     onCastClick: (() -> Unit)? = null,
+    onChromecastClick: (() -> Unit)? = null,
     onTogglePlayback: () -> Unit,
     onSeekBack: () -> Unit,
     onSeekForward: () -> Unit,
@@ -247,6 +248,7 @@ internal fun PlayerControlsShell(
                     onPartyClick = onPartyClick,
                     partyActive = partyActive,
                     onCastClick = onCastClick,
+                    onChromecastClick = onChromecastClick,
                     onBack = onBack,
                     modifier = Modifier
                         .align(Alignment.TopStart)
@@ -267,6 +269,7 @@ internal fun PlayerControlsShell(
                         onPartyClick = onPartyClick,
                         partyActive = partyActive,
                         onCastClick = onCastClick,
+                        onChromecastClick = onChromecastClick,
                         onSwitchEngineClick = onSwitchEngineClick,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -411,6 +414,7 @@ private fun PlayerHeader(
     onPartyClick: (() -> Unit)?,
     partyActive: Boolean,
     onCastClick: (() -> Unit)? = null,
+    onChromecastClick: (() -> Unit)? = null,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -530,13 +534,19 @@ private fun PlayerHeader(
                             tint = if (partyActive) MaterialTheme.colorScheme.primary else Color.White,
                         )
                     }
-                    if (onCastClick != null) {
+                    if (onChromecastClick != null) {
                         PlayerHeaderIconButton(
-                            painter = appIconPainter(AppIconResource.RoosterConnect),
-                            contentDescription = "Rooster TV Connect",
+                            icon = Icons.Rounded.Cast,
+                            contentDescription = "Chromecast",
                             buttonSize = metrics.headerIconSize + 16.dp,
-                            iconSize = metrics.headerIconSize * 1.5f,
+                            iconSize = metrics.headerIconSize,
+                            onClick = onChromecastClick,
+                        )
+                    }
+                    if (onCastClick != null) {
+                        com.nuvio.app.connect.RoosterConnectButton(
                             onClick = onCastClick,
+                            size = metrics.headerIconSize + 16.dp,
                         )
                     }
                     PlayerHeaderIconButton(

@@ -201,7 +201,13 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 commitHorizontalSeekState = gestureCallbacks.commitHorizontalSeek,
             ),
     ) {
-        val playerSurfaceSourceUrl = if (isP2pPlaybackActive) p2pResolvedSourceUrl else activeSourceUrl
+        // While a Connect handoff is in flight the local player stays out of composition so the
+        // provider sees only the TV connection. A failed commit reopens the stream here.
+        val playerSurfaceSourceUrl = when {
+            connectLocalDetached -> null
+            isP2pPlaybackActive -> p2pResolvedSourceUrl
+            else -> activeSourceUrl
+        }
         val playbackKey = activePlaybackKey
         val liveGeneration = livePlaybackGeneration
         val sourcePlaybackKey = playbackKey.copy(playbackEngine = null)
@@ -449,6 +455,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             partyActive = partyActive,
             // The rooster button always opens Rooster TV Connect: Send this stream, Chromecast, AirPlay.
             onCastClick = { com.nuvio.app.connect.ConnectRuntime.openConnectSheet() },
+            onChromecastClick = { com.nuvio.app.connect.ConnectRuntime.castFromSheet() },
             onTogglePlayback = { togglePlayback() },
             onSeekBack = { seekBy(-10_000L) },
             onSeekForward = { seekBy(10_000L) },

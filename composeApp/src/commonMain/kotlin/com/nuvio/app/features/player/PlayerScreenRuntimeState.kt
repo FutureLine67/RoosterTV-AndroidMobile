@@ -328,4 +328,8 @@ internal class PlayerScreenRuntime(
     var connectCutoverReleased by mutableStateOf(false)
     var connectResumeAfterCutover by mutableStateOf(false)
     var connectTransferExitRequested by mutableStateOf(false)
+    // True while the player surface is out of composition for a Connect handoff: the engine is
+    // released and its stream connection is closed, so the TV is the only active player.
+    var connectLocalDetached by mutableStateOf(false)
+    var connectResumePositionMs by mutableStateOf(0L)
 }

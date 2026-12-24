@@ -20,6 +20,8 @@ data class ReceiverSummary(
     val presence: String = "",
     val status: String = "",
     val blocked: Boolean = false,
+    val lastContactAtMs: Long? = null,
+    val lastUsedAtMs: Long? = null,
     val capabilities: ConnectCapabilities? = null,
 )
 
