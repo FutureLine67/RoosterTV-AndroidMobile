@@ -56,7 +56,7 @@ class PlaylistRenameRepositoryTest {
         }
         every { EpgStore.fingerprint() } returns null
         mockkObject(LiveTvRepository, recordPrivateCalls = true)
-        coEvery { LiveTvRepository["rebuildLocked"](any<Boolean>()) } coAnswers {
+        coEvery { LiveTvRepository["rebuildLocked"](any<Boolean>(), any<Boolean>()) } coAnswers {
             rebuildStarted.complete(Unit); releaseRebuild.await()
         }
         coEvery { LiveTvRepository["buildChannels"](any<String>()) } returns Unit

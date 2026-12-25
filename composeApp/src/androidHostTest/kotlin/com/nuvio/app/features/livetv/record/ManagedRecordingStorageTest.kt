@@ -1,5 +1,6 @@
 package com.nuvio.app.features.livetv.record
 
+import com.nuvio.app.test.assumeSymbolicLinks
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -58,6 +59,7 @@ class ManagedRecordingStorageTest {
     }
 
     @Test fun `linked roots and same-root linked recording aliases never gain ownership`() {
+        assumeSymbolicLinks()
         val real = temporary.newFolder("real")
         val recording = File(real, "rec1").apply { mkdir(); File(this, "keep").writeText("keep") }
         val linkedRoot = File(temporary.root, "root-link")
@@ -75,6 +77,7 @@ class ManagedRecordingStorageTest {
     }
 
     @Test fun `Android-style aliased parent paths retain exact registered child ownership`() {
+        assumeSymbolicLinks()
         val parent = temporary.newFolder("physical")
         val realRoot = File(parent, "recordings").apply { mkdir() }
         val child = File(realRoot, "rec1").apply { mkdir() }

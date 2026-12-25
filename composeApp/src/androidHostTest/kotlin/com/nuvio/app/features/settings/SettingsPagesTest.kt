@@ -226,24 +226,25 @@ class SettingsPagesTest {
         compose.runOnIdle {
             assertEquals(entries.size, entries.map { it.key }.distinct().size)
             mapOf(
-                "playback-touch-gestures" to SettingsPage.PlaybackInterface,
-                "playback-preferred-audio" to SettingsPage.PlaybackAudio,
-                "playback-preferred-subtitles" to SettingsPage.PlaybackSubtitles,
-                "playback-auto-switch-engine" to SettingsPage.PlaybackPlayer,
-                "playback-libass-render-mode" to SettingsPage.PlaybackSubtitles,
-                "playback-custom-buffers" to SettingsPage.PlaybackBuffer,
-                "liquid-glass" to SettingsPage.Layout,
-                "navigation-bar" to SettingsPage.Layout,
-                "app-icon" to SettingsPage.Appearance,
-            ).forEach { (key, page) ->
-                assertEquals(SettingsSearchTarget.Page(page), entries.single { it.key == key }.target)
+                "playback-touch-gestures" to SettingsSearchTarget.Row(SettingsPage.PlaybackInterface, "Touch Gestures"),
+                "playback-preferred-audio" to SettingsSearchTarget.Row(SettingsPage.PlaybackAudio, "Preferred Audio Language"),
+                "playback-preferred-subtitles" to SettingsSearchTarget.Row(SettingsPage.PlaybackSubtitles, "Preferred Language"),
+                "playback-auto-switch-engine" to SettingsSearchTarget.Row(SettingsPage.PlaybackPlayer, "Auto-switch engine on playback error"),
+                "playback-libass-render-mode" to SettingsSearchTarget.Row(SettingsPage.PlaybackSubtitles, "ASS Render Mode"),
+                "playback-custom-buffers" to SettingsSearchTarget.Row(SettingsPage.PlaybackBuffer, "Custom Playback Buffers"),
+                "liquid-glass" to SettingsSearchTarget.Row(SettingsPage.Layout, "Liquid Glass"),
+                "navigation-bar" to SettingsSearchTarget.Row(SettingsPage.Layout, "Navigation Bar"),
+                "app-icon" to SettingsSearchTarget.Row(SettingsPage.Appearance, "App Icon"),
+            ).forEach { (key, target) ->
+                assertEquals(target, entries.single { it.key == key }.target)
             }
             assertEquals("Services", entries.single { it.key == "tracking" }.category)
             PlayerSettingsRepository.setAndroidPlaybackEngine(AndroidPlaybackEngine.Libmpv)
         }
         compose.runOnIdle {
-            assertTrue(entries.none { it.target == SettingsSearchTarget.Page(SettingsPage.PlaybackBuffer) })
-            assertTrue(entries.any { it.target == SettingsSearchTarget.Page(SettingsPage.PlaybackVideo) })
+            assertTrue(entries.none { it.key == "playback-custom-buffers" })
+            assertTrue(entries.none { it.key in setOf("playback-exo-native-memory", "playback-vod-cache") })
+            assertTrue(entries.any { (it.target as? SettingsSearchTarget.Row)?.page == SettingsPage.PlaybackVideo })
         }
     }
 }

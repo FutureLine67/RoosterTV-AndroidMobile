@@ -15,6 +15,8 @@ import com.nuvio.app.features.livetv.data.optString
 import com.nuvio.app.features.livetv.data.parseBackupFile
 import com.nuvio.app.features.livetv.data.parseObject
 import com.nuvio.app.features.livetv.model.PlaylistSource
+import com.nuvio.app.features.sharing.SharingBackup
+import com.nuvio.app.features.sharing.SharingPlatform
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -288,6 +290,8 @@ class LiveTvBackupFileTest {
             put(LiveTvKeys.epgOffset, int(0))
             put(LiveTvKeys.catchupShift, int(0))
             put(LiveTvKeys.cleanVodGroupNames, bool(false))
+            put(LiveTvKeys.onDemandArtworkSource, str("TMDB"))
+            put(SharingBackup.KEY, SharingBackup.encode(SharingPlatform.export(true)))
             // Explicit backups also capture untouched device defaults; legacy TV keys above
             // remain portable metadata and must not activate storage work on this phone.
             put("device_settings_v1", str(buildJsonObject {
@@ -347,7 +351,7 @@ class LiveTvBackupFileTest {
         // The same file into another device gives the same export.
         val other = TestStore()
         importBackupFile(exportedText, other) {}.getOrThrow()
-        assertEquals(exported.toString(), parseObject(exportBackupFileText(other, deviceId = "x", deviceName = "y", nowMs = 1L)).optJSONObject("data").toString())
+        assertEquals(exported, parseObject(exportBackupFileText(other, deviceId = "x", deviceName = "y", nowMs = 1L)).optJSONObject("data"))
     }
 
     @Test

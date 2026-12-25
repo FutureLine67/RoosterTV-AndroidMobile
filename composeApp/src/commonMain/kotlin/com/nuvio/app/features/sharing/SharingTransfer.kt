@@ -68,6 +68,7 @@ internal object SharingTransfer {
     }
     /** Also used when a UUID-bound legacy entry is adopted after profiles finish loading. */
     fun nativeAlias(key:String,incoming:JsonElement?,previous:JsonElement?,strip:Boolean=false):JsonElement? {
+        if(!SharingPolicy.initialized) return incoming
         val entry=alias(key) ?: return incoming
         val profile=entry.profile ?: return incoming // Kept opaque until its original profile is known.
         val values=entry.fields.mapNotNull { field ->

@@ -121,7 +121,7 @@ class SyncComparisonCacheRecoveryTest {
         store.putString("cloud_base_user", "account-a")
         cache("drive").writeText(local.toString())
         cache("cloud").writeText(local.toString())
-        mockkStatic(VpnBackup::class)
+        mockVpnBackup()
         every { VpnBackup.openCache(any<String>()) } throws IOException("Synthetic unavailable cache key")
         assertNull(readDrive())
         assertNull(readCloud("account-a"))
@@ -214,7 +214,7 @@ class SyncComparisonCacheRecoveryTest {
             }
             DriveHttpResponse(200, response.toString())
         }
-        suspendInvoke<Unit>(LiveTvDriveSync, "push", false, false)
+        suspendInvoke<Unit>(LiveTvDriveSync, "push", false, false, false)
         assertNotNull(LiveTvDriveSync.state.value.message, uploaded)
         assertMerged(checkNotNull(uploaded))
         assertMerged(applied.single())
@@ -236,7 +236,7 @@ class SyncComparisonCacheRecoveryTest {
             check(firstArg<String>() == "GET")
             DriveHttpResponse(200, envelope(remote).toString())
         }
-        val appliedRemote = suspendInvoke<Boolean>(LiveTvDriveSync, "pull", false, false)
+        val appliedRemote = suspendInvoke<Boolean>(LiveTvDriveSync, "pull", false, false, false)
         assertTrue(LiveTvDriveSync.state.value.message, appliedRemote)
         (field(LiveTvDriveSync, "scope") as CoroutineScope).coroutineContext.cancelChildren()
         assertMerged(applied.single())
@@ -387,8 +387,16 @@ class SyncComparisonCacheRecoveryTest {
         setField(LiveTvDriveSync, "accessTokenExpiresAt", Long.MAX_VALUE)
     }
 
+    private fun mockVpnBackup() {
+        val type = VpnBackup::class.java
+        val isStatic = type.declaredMethods.any {
+            it.name == "sealCache" && java.lang.reflect.Modifier.isStatic(it.modifiers)
+        }
+        if (isStatic) mockkStatic(type.name) else mockkObject(type.getField("INSTANCE").get(null))
+    }
+
     private fun failSealing() {
-        mockkStatic(VpnBackup::class)
+        mockVpnBackup()
         every { VpnBackup.sealCache(any<String>()) } throws IOException("Synthetic unavailable cache key")
     }
     private fun refuseDeletion() {

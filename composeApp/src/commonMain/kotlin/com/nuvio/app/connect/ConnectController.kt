@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -56,6 +58,7 @@ class ConnectController(
     private var guestToken: String? = null
     private var guestSignedIn: Boolean = false
     private var observeJob: Job? = null
+    private val remoteMutex = Mutex()
 
     fun snapshot(): ConnectUiState = _ui.value
 
@@ -401,7 +404,10 @@ class ConnectController(
     }
 
     /** Sends the stream currently selected or playing on the phone to the selected TV. */
-    suspend fun sendCurrentStream(intent: ConnectTransferIntent? = null): ConnectActiveSession? {
+    suspend fun sendCurrentStream(
+        intent: ConnectTransferIntent? = null,
+        fullHandoff: Boolean = false,
+    ): ConnectActiveSession? {
         val local = localPlayback()
         val resolved = intent ?: run {
             val content = local.content ?: throw ConnectApiException(
@@ -422,7 +428,7 @@ class ConnectController(
         if (resolved.mode == "handoff" && resolved.positionMs < 0) {
             throw ConnectApiException("INVALID_REQUEST", "The start position is not valid.")
         }
-        return executeTransfer(resolved)
+        return executeTransfer(resolved, fullHandoff = fullHandoff)
     }
 
     /** Resolves the current item through the TV's own sources. No phone media stream is sent. */
@@ -443,7 +449,10 @@ class ConnectController(
         )
     }
 
-    private suspend fun executeTransfer(intent: ConnectTransferIntent): ConnectActiveSession? {
+    private suspend fun executeTransfer(
+        intent: ConnectTransferIntent,
+        fullHandoff: Boolean = false,
+    ): ConnectActiveSession? {
         val state = _ui.value
         val receiver = state.selectedReceiver ?: throw ConnectApiException("NO_EXACT_MATCH", "Choose a TV first.")
         val token = activeToken() ?: throw ConnectApiException("AUTH_REQUIRED", "Sign in or pair with the TV.")
@@ -576,9 +585,13 @@ class ConnectController(
                         ConnectBodies.cancel(receiver.receiverId, generationNow, controllerId, lease.leaseId, prepare.pendingId),
                     )
                 }
-                if (cutoverReleased) runCatching { onCutoverFailed() }
+                if (cutoverReleased && !fullHandoff) runCatching { onCutoverFailed() }
                 if (error is ConnectApiException) throw error
-                throw ConnectApiException("UNAVAILABLE", "The TV could not start the item. Local playback was restored.")
+                throw ConnectApiException(
+                    "UNAVAILABLE",
+                    if (fullHandoff) "The TV could not start this item. Try again."
+                    else "The TV could not start the item. Local playback was restored.",
+                )
             }
         val session = ConnectActiveSession(receiver.receiverId, commit.sessionId, commit.itemId)
         _ui.update { state ->
@@ -601,20 +614,31 @@ class ConnectController(
         when (awaitTransferOutcome(receiver, generation, token, commit.sessionId, commit.itemId)) {
             TransferOutcome.Confirmed -> Unit
             TransferOutcome.TerminalFailure -> {
-                runCatching { onCutoverFailed() }
+                if (!fullHandoff) runCatching { onCutoverFailed() }
+                val message = if (fullHandoff) {
+                    "The TV could not open this item. Try again."
+                } else {
+                    "The TV could not open this item. Local playback was restored."
+                }
                 _ui.update {
                     it.copy(
                         activeSession = null,
                         notice = null,
-                        error = "The TV could not open this item. Local playback was restored.",
+                        error = message,
                     )
                 }
-                throw ConnectApiException(
-                    "UNAVAILABLE",
-                    "The TV could not open this item. Local playback was restored.",
-                )
+                throw ConnectApiException("UNAVAILABLE", message)
             }
             TransferOutcome.Unconfirmed -> {
+                if (fullHandoff) {
+                    // The TV may still be opening the item. Never stop it and never start a
+                    // local phone player while full handoff is on.
+                    val message = "The TV is still opening this item. Check the TV, then try again."
+                    _ui.update {
+                        it.copy(activeSession = null, notice = null, error = message)
+                    }
+                    throw ConnectApiException("UNAVAILABLE", message)
+                }
                 // Do not leave local playback stopped silently. Ask the TV to stop the unconfirmed
                 // item when possible, then restore the paused phone player.
                 runCatching {
@@ -755,8 +779,16 @@ class ConnectController(
         itemId: String,
     ): TransferOutcome {
         val timeoutMs = confirmTimeoutMs.coerceAtLeast(1L)
+        val pollMs = confirmPollMs.coerceIn(1L, 1_000L)
+        val waitMs = timeoutMs.coerceAtMost(1_500L)
+        // A TV that switches player engine can briefly publish no current item or an ended
+        // state between its old and new session. Keep waiting through that gap. A waitState
+        // call can block for waitMs, so count polls by that wait and not by pollMs.
+        val graceMs = (timeoutMs / 2).coerceAtMost(8_000L).coerceAtLeast(pollMs)
+        val gracePolls = ((graceMs + waitMs - 1L) / waitMs).toInt().coerceAtLeast(1)
         val outcome = withTimeoutOrNull(timeoutMs) {
             var first = true
+            var missingPolls = 0
             while (true) {
                 val state = _ui.value
                 val queryController = if (state.mode == ConnectMode.Account) controllerId else null
@@ -769,7 +801,7 @@ class ConnectController(
                             ConnectBodies.stateWait(
                                 receiverId = receiver.receiverId,
                                 lastRevision = state.snapshot?.revision ?: 0,
-                                waitMs = timeoutMs.coerceAtMost(1_500L),
+                                waitMs = waitMs,
                                 controllerId = queryController,
                             ),
                         ).snapshot
@@ -788,16 +820,21 @@ class ConnectController(
                         current.itemId != itemId ||
                         current.state == "ended"
                     ) {
-                        return@withTimeoutOrNull TransferOutcome.TerminalFailure
-                    }
-                    if (current.watchConfirmed ||
-                        current.state == "playing" ||
-                        current.state == "paused"
-                    ) {
-                        return@withTimeoutOrNull TransferOutcome.Confirmed
+                        missingPolls += 1
+                        if (missingPolls >= gracePolls) {
+                            return@withTimeoutOrNull TransferOutcome.TerminalFailure
+                        }
+                    } else {
+                        missingPolls = 0
+                        if (current.watchConfirmed ||
+                            current.state == "playing" ||
+                            current.state == "paused"
+                        ) {
+                            return@withTimeoutOrNull TransferOutcome.Confirmed
+                        }
                     }
                 }
-                delay(confirmPollMs.coerceIn(1L, 1_000L))
+                delay(pollMs)
             }
             @Suppress("UNREACHABLE_CODE")
             TransferOutcome.Unconfirmed
@@ -934,16 +971,19 @@ class ConnectController(
     fun pressRemote(key: String) {
         scope.launch {
             try {
-                when (key) {
-                    "play" -> setPlaying(true)
-                    "pause" -> setPlaying(false)
-                    "rewind" -> seekBy(-10_000L)
-                    "forward" -> seekBy(10_000L)
-                    "stop" -> stopPlayback()
-                    "info" -> showInfo()
-                    "infoOff" -> dismissInfo()
-                    "live" -> goLive()
-                    else -> navigate(key)
+                // One remote key at a time: rapid D-pad presses must not race lease setup.
+                remoteMutex.withLock {
+                    when (key) {
+                        "play" -> setPlaying(true)
+                        "pause" -> setPlaying(false)
+                        "rewind" -> seekBy(-10_000L)
+                        "forward" -> seekBy(10_000L)
+                        "stop" -> stopPlayback()
+                        "info" -> showInfo()
+                        "infoOff" -> dismissInfo()
+                        "live" -> goLive()
+                        else -> navigate(key)
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

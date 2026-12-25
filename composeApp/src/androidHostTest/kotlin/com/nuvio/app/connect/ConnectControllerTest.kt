@@ -64,6 +64,7 @@ private class FakeConnectApi : ConnectApi {
     var commitBodies = mutableListOf<JsonObject>()
     var commitError: Throwable? = null
     var failOpenAfterCommit: Boolean = false
+    var commitConfirmsPlayback: Boolean = true
     var onCommit: (() -> Unit)? = null
     var lastTokenUsed: String? = null
     var claimToken: String? = "unused"
@@ -144,8 +145,8 @@ private class FakeConnectApi : ConnectApi {
                 current = ConnectCurrentState(
                     sessionId = commitResult.sessionId,
                     itemId = commitResult.itemId,
-                    state = "playing",
-                    watchConfirmed = true,
+                    state = if (commitConfirmsPlayback) "playing" else "opening",
+                    watchConfirmed = commitConfirmsPlayback,
                 ),
             )
         }
@@ -351,6 +352,60 @@ class ConnectControllerTest {
         assertEquals(listOf("cutover", "commit", "restore"), events)
         assertNull(c.snapshot().activeSession)
         assertTrue(c.snapshot().error?.contains("restored") == true)
+    }
+
+    @Test
+    fun fullHandoffOpenFailureNeverRestoresLocalPlayback() = runTest {
+        val api = FakeConnectApi()
+        val events = mutableListOf<String>()
+        api.onCommit = { events.add("commit") }
+        api.failOpenAfterCommit = true
+        val c = controller(api, events = events, confirmTimeoutMs = 200L, confirmPollMs = 5L)
+        c.selectReceiver(api.directoryResult.receivers.first())
+        val error = assertFailsWith<ConnectApiException> {
+            c.sendCurrentStream(
+                ConnectTransferIntent(
+                    mode = "handoff",
+                    content = ConnectContent(kind = "movie", catalogId = "movie-1", videoId = "movie-1"),
+                    positionMs = 42_000L,
+                    playing = true,
+                    preview = ConnectPreview(title = "Movie"),
+                    mediaRef = "movie-ref",
+                ),
+                fullHandoff = true,
+            )
+        }
+        assertEquals("UNAVAILABLE", error.code)
+        assertEquals(listOf("cutover", "commit"), events)
+        assertFalse(error.message.contains("restored"))
+        assertFalse(api.calls.contains("command"), "Full handoff must not stop a slow TV")
+    }
+
+    @Test
+    fun fullHandoffUnconfirmedDoesNotStopTvOrRestorePhone() = runTest {
+        val api = FakeConnectApi()
+        val events = mutableListOf<String>()
+        api.onCommit = { events.add("commit") }
+        api.commitConfirmsPlayback = false
+        val c = controller(api, events = events, confirmTimeoutMs = 100L, confirmPollMs = 5L)
+        c.selectReceiver(api.directoryResult.receivers.first())
+        val error = assertFailsWith<ConnectApiException> {
+            c.sendCurrentStream(
+                ConnectTransferIntent(
+                    mode = "handoff",
+                    content = ConnectContent(kind = "movie", catalogId = "movie-1", videoId = "movie-1"),
+                    positionMs = 0L,
+                    playing = true,
+                    preview = ConnectPreview(title = "Movie"),
+                    mediaRef = "movie-ref",
+                ),
+                fullHandoff = true,
+            )
+        }
+        assertEquals("UNAVAILABLE", error.code)
+        assertEquals(listOf("cutover", "commit"), events)
+        assertFalse(error.message.contains("restored"))
+        assertFalse(api.calls.contains("command"), "A slow TV must not receive a stop")
     }
 
     @Test

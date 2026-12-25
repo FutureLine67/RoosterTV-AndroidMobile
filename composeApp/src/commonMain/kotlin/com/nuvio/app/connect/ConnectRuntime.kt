@@ -62,7 +62,7 @@ object ConnectRuntime {
     suspend fun sendHandoff(intent: ConnectTransferIntent, source: ConnectMediaSource?): Throwable? =
         withContext(Dispatchers.Default + NonCancellable) {
             ConnectPlaybackBridge.updateMediaSource(source)
-            runCatching { controller.sendCurrentStream(intent) }.exceptionOrNull()
+            runCatching { controller.sendCurrentStream(intent, fullHandoff = true) }.exceptionOrNull()
         }
 
     /** Opens the Connect sheet for a title selected on a detail or live screen. */

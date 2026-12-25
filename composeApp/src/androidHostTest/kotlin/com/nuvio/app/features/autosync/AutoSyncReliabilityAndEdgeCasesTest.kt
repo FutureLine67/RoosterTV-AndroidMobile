@@ -2,6 +2,7 @@ package com.nuvio.app.features.autosync
 
 import android.app.Application
 import com.nuvio.app.features.player.SubtitleSyncCue
+import com.nuvio.app.test.initializeVpnHostHttp
 import java.io.ByteArrayOutputStream
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -17,6 +18,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -30,6 +32,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class AutoSyncReliabilityAndEdgeCasesTest {
+
+    @Before
+    fun setUpVpn() {
+        initializeVpnHostHttp()
+    }
 
     @Test
     fun activityTimelineWordBoundaryBitOperationsAreExact() {

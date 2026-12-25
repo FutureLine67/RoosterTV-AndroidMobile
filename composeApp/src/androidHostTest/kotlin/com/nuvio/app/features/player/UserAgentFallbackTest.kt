@@ -1,5 +1,9 @@
 package com.nuvio.app.features.player
 
+import android.app.Application
+import com.nuvio.app.test.initializeVpnHostHttp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -15,15 +19,21 @@ import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
 class UserAgentFallbackTest {
 
     @BeforeTest
     fun setUp() {
+        initializeVpnHostHttp()
         PlayerPlaybackNetworking.clearFallbackUserAgentHostsForTest()
     }
 
@@ -212,7 +222,7 @@ class UserAgentFallbackTest {
     }
 
     @Test
-    fun openConnectionRetriesOn428WithCaseInsensitiveUserAgentHeader() {
+    fun openConnectionRetriesOn428WithCaseInsensitiveUserAgentHeader(): Unit = runBlocking(Dispatchers.IO) {
         LocalUaCheckServer(rejectStatus = 428).use { server ->
             val url = "http://127.0.0.1:${server.port}/play/video.mp4"
             val connection = PlayerPlaybackNetworking.openConnection(

@@ -1,6 +1,7 @@
 package com.nuvio.app.features.autosync
 
 import android.app.Application
+import com.nuvio.app.test.initializeVpnHostHttp
 import java.io.ByteArrayOutputStream
 import java.nio.charset.Charset
 import kotlinx.coroutines.runBlocking
@@ -31,6 +32,7 @@ class AutoSyncHttpIndexTest {
 
     @Before
     fun setUp() {
+        initializeVpnHostHttp()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val body = files[request.path?.substringBefore('?')] ?: return MockResponse().setResponseCode(404)

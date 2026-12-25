@@ -64,7 +64,7 @@ class SportsListingSourcesTest {
         )
         val exported = LiveTvBackup.exportForSync(raw)
         val imported = LiveTvBackup.importInto(emptyMap(), exported).data
-        assertEquals(raw, imported)
+        assertEquals(raw + (LiveTvKeys.cleanVodGroupNames to PrefValue.Bool(false)), imported)
         assertEquals(root, SportsFollows.fromJson((imported.getValue(LiveTvKeys.sportsMine) as PrefValue.Str).value))
         assertEquals(child, SportsFollows.fromJson((imported.getValue("${LiveTvKeys.sportsMine}_p3") as PrefValue.Str).value))
     }

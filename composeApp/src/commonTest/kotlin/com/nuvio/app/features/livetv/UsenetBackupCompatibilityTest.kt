@@ -12,6 +12,8 @@ import com.nuvio.app.features.livetv.data.parseBackupFile
 import com.nuvio.app.features.livetv.sync.LiveTvDriveSync
 import com.nuvio.app.features.livetv.sync.SyncPart
 import com.nuvio.app.features.livetv.sync.SyncParts
+import com.nuvio.app.features.sharing.SharingBackup
+import com.nuvio.app.features.sharing.SharingPlatform
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -30,7 +32,13 @@ class UsenetBackupCompatibilityTest {
 
     private fun entry(raw: String) = buildJsonObject { put("t", "str"); put("v", raw) }
     private fun data(raw: String = config, name: String = key) = buildJsonObject { put(name, entry(raw)) }
-    private val cleanupDefault = mapOf(LiveTvKeys.cleanVodGroupNames to buildJsonObject { put("t", "b"); put("v", false) })
+    private val cleanupDefault = mapOf(
+        LiveTvKeys.cleanVodGroupNames to buildJsonObject { put("t", "b"); put("v", false) },
+    )
+    private val explicitDefault = cleanupDefault + mapOf(
+        LiveTvKeys.onDemandArtworkSource to buildJsonObject { put("t", "str"); put("v", "TMDB") },
+        SharingBackup.KEY to SharingBackup.encode(SharingPlatform.export(true)),
+    )
     private fun store(save: (Map<String, PrefValue>) -> Unit = {}) =
         object : LiveTvPreferencesStore() {
             init { installPersistence(load = { null }, save = save) }
@@ -46,7 +54,7 @@ class UsenetBackupCompatibilityTest {
         val exported = exportBackupFileText(phone, deviceId = "synthetic-phone", deviceName = "Phone", nowMs = 1L)
         val exportedData = parseBackupFile(exported).getOrThrow().data
         assertEquals(incoming[key], exportedData[key], "The typed opaque Usenet payload stays byte-for-byte intact")
-        assertEquals(JsonObject(incoming + cleanupDefault),
+        assertEquals(JsonObject(incoming + explicitDefault),
             JsonObject(exportedData - "device_settings_v1"))
         // Explicit backups include untouched phone defaults; compare their JSON values rather
         // than the order in which the nested device-settings string happened to be serialized.

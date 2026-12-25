@@ -22,7 +22,20 @@ import java.util.concurrent.TimeUnit;
 /** Playback must await this gate before it opens a remote source. Never logs stream URLs. */
 public final class VpnPlaybackProtection {
     private static final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
-    private static final Handler main = new Handler(Looper.getMainLooper());
+    private static volatile Handler main;
+    private static Handler mainHandler() {
+        Handler value = main;
+        if (value == null) {
+            synchronized (VpnPlaybackProtection.class) {
+                value = main;
+                if (value == null) {
+                    value = new Handler(Looper.getMainLooper());
+                    main = value;
+                }
+            }
+        }
+        return value;
+    }
     private static volatile Pending pending;
     private static volatile Context application;
     private static volatile WeakReference<Activity> foregroundHost = new WeakReference<>(null);
@@ -254,7 +267,7 @@ public final class VpnPlaybackProtection {
     }
     static void networkRecovered() {
         networkRecoveryRevision.incrementAndGet();
-        for (Runnable listener : networkRecoveryListeners) main.post(() -> {
+        for (Runnable listener : networkRecoveryListeners) mainHandler().post(() -> {
             if (networkRecoveryListeners.contains(listener)) {
                 try { listener.run(); } catch (RuntimeException ignored) { }
             }
@@ -270,7 +283,7 @@ public final class VpnPlaybackProtection {
         return () -> recoveryListeners.remove(listener);
     }
     static void connectionRecovered() {
-        for (Runnable listener : recoveryListeners) main.post(() -> { if (recoveryListeners.contains(listener)) listener.run(); });
+        for (Runnable listener : recoveryListeners) mainHandler().post(() -> { if (recoveryListeners.contains(listener)) listener.run(); });
     }
     private static volatile boolean playbackActive;
     /**
@@ -284,7 +297,7 @@ public final class VpnPlaybackProtection {
         return () -> backupListeners.remove(listener);
     }
     static void backupChanged() {
-        for (Runnable listener : backupListeners) main.post(() -> { if (backupListeners.contains(listener)) listener.run(); });
+        for (Runnable listener : backupListeners) mainHandler().post(() -> { if (backupListeners.contains(listener)) listener.run(); });
     }
     static void settingsChanged() {
         backupChanged();
@@ -292,7 +305,7 @@ public final class VpnPlaybackProtection {
     }
     static void publishSelectionChange() {
         settingsRevision.incrementAndGet();
-        for (Runnable listener : settingsListeners) main.post(() -> { if (settingsListeners.contains(listener)) listener.run(); });
+        for (Runnable listener : settingsListeners) mainHandler().post(() -> { if (settingsListeners.contains(listener)) listener.run(); });
     }
 
     /** Network-worker boundary, including preload and range requests. */
@@ -493,7 +506,7 @@ public final class VpnPlaybackProtection {
             if ((app.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
                 android.util.Log.i("NuvioVpn", (automatic ? "foreground_requested_vpn; scope=" : "stream_requested_vpn; scope=") + request.mode.name());
             if (consent == null) start(request);
-            else main.post(() -> {
+            else mainHandler().post(() -> {
                 if (pending != request) return;
                 boolean valid;
                 try {

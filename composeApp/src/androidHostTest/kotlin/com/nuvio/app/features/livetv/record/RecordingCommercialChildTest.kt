@@ -1,5 +1,6 @@
 package com.nuvio.app.features.livetv.record
 
+import com.nuvio.app.test.assumePosixFileKeys
 import kotlinx.coroutines.*
 import org.junit.Test
 import org.junit.Rule
@@ -88,6 +89,7 @@ class RecordingCommercialChildTest {
         realChild(resist = true, androidDefaultForce = true)
     }
     @Test fun earlySetupFailureRetiresOnlyItsEmptyOwnedWorkspace() {
+        assumePosixFileKeys()
         val parent = temporary.newFolder("empty-setup")
         val work = File(parent, "owned").apply { assertTrue(mkdir()) }
         val unrelated = File(parent, "unrelated").apply { writeText("keep") }
@@ -99,6 +101,7 @@ class RecordingCommercialChildTest {
         assertFalse(work.exists()); assertEquals("keep", unrelated.readText())
     }
     @Test fun partialOwnerWriteFailureStillRetiresTheProvedWorkspace() {
+        assumePosixFileKeys()
         val parent = temporary.newFolder("partial-setup")
         val work = File(parent, "owned").apply { assertTrue(mkdir()) }
         val workspace = RecordingCommercialWorkspace(parent, work, "token")
@@ -110,6 +113,7 @@ class RecordingCommercialChildTest {
         assertFalse(work.exists())
     }
     @Test fun setupCleanupNeverDeletesInjectedEntriesOrAReplacedDirectory() {
+        assumePosixFileKeys()
         val parent = temporary.newFolder("replaced-setup")
         val work = File(parent, "owned").apply { assertTrue(mkdir()) }
         val workspace = RecordingCommercialWorkspace(parent, work, "token")

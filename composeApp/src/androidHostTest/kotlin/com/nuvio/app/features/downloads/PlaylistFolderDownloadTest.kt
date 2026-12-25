@@ -104,6 +104,7 @@ class PlaylistFolderDownloadTest {
     @Test fun deleteWhileDriveIsDisconnectedKeepsLibraryEntryForReconnect(): Unit = runBlocking {
         val scheduler = DownloadsPlatformDownloader.scheduler(context)
         DownloadsStorage.initialize(context)
+        DownloadsRepository.clearLocalState()
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody(Buffer().write(video)))
             val item = downloadItem(server.url("/movie.mp4").toString()).copy(folder = folder)

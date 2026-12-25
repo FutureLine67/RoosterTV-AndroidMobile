@@ -39,8 +39,13 @@ class RecordingCommercialPlayerRuntimeTest {
     @get:Rule val compose = createComposeRule()
     private val mounted = mutableStateOf(true)
     private val profile = MutableStateFlow(1)
-    private val profileState = MutableStateFlow(ProfileState(isLoaded = true,
-        activeProfile = NuvioProfile(id = "profile-a", userId = "account-a")))
+    @Suppress("UNCHECKED_CAST")
+    private val profileState: MutableStateFlow<ProfileState>
+        get() = (ProfileRepository::class.java.getDeclaredField("_state").apply { isAccessible = true }
+            .get(ProfileRepository) as MutableStateFlow<ProfileState>)
+    private val activeProfileIndexField get() = ProfileRepository::class.java.getDeclaredField("activeProfileIndex").apply { isAccessible = true }
+    private var previousProfileState: ProfileState? = null
+    private var previousActiveProfileIndex: Int = 1
     private val options = MutableStateFlow(RecordingCommercialOptions(showSkip = true))
     private var freshOverride: RecordingCommercialOptions? = null
     private val position = AtomicLong(6_000)
@@ -56,14 +61,17 @@ class RecordingCommercialPlayerRuntimeTest {
     }
     private lateinit var runtime: PlayerScreenRuntime
     @Before fun setup() {
-        mockkObject(LiveTvPreferences, LiveTvRecorder, LiveTvPlayback, ProfileRepository, RecordingCommercialDetection, RecordingCommercialPlatform)
+        mockkObject(LiveTvPreferences, LiveTvRecorder, LiveTvPlayback, RecordingCommercialDetection, RecordingCommercialPlatform)
         every { LiveTvPreferences.activeProfile } returns profile
         every { LiveTvPreferences.currentSettings() } answers {
             val value = freshOverride ?: options.value
             LiveTvSettings(showCommercialSkip = value.showSkip, autoSkipCommercials = value.autoSkip, detectCommercials = value.detectNew)
         }
-        every { ProfileRepository.activeProfileId } answers { profile.value }
-        every { ProfileRepository.state } returns profileState
+        previousProfileState = profileState.value
+        previousActiveProfileIndex = activeProfileIndexField.getInt(ProfileRepository)
+        profileState.value = ProfileState(isLoaded = true,
+            activeProfile = NuvioProfile(id = "profile-a", userId = "account-a"))
+        activeProfileIndexField.setInt(ProfileRepository, 1)
         every { RecordingCommercialDetection.options } returns options
         every { LiveTvRecorder.openedRecording(any(), any()) } answers {
             if (firstArg<String?>() == "recording:id" && secondArg<String>() == URL) rec else null
@@ -84,7 +92,9 @@ class RecordingCommercialPlayerRuntimeTest {
     @After fun cleanup() {
         compose.runOnIdle { mounted.value = false }
         compose.waitForIdle()
-        unmockkObject(LiveTvPreferences, LiveTvRecorder, LiveTvPlayback, ProfileRepository, RecordingCommercialDetection, RecordingCommercialPlatform)
+        unmockkObject(LiveTvPreferences, LiveTvRecorder, LiveTvPlayback, RecordingCommercialDetection, RecordingCommercialPlatform)
+        previousProfileState?.let { profileState.value = it }
+        activeProfileIndexField.setInt(ProfileRepository, previousActiveProfileIndex)
     }
     private fun show() {
         compose.setContent {
@@ -114,11 +124,11 @@ class RecordingCommercialPlayerRuntimeTest {
         show(); shown()
         val click = compose.onNodeWithText("Skip commercial").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
         compose.runOnIdle {
-            runtime.args = runtime.args.copy(profileId = 2); profile.value = 2; click()
+            runtime.args = runtime.args.copy(profileId = 2); activeProfileIndexField.setInt(ProfileRepository, 2); click()
         }
         assertTrue(seeks.isEmpty())
         compose.runOnIdle {
-            runtime.args = runtime.args.copy(profileId = 1); profile.value = 1
+            runtime.args = runtime.args.copy(profileId = 1); activeProfileIndexField.setInt(ProfileRepository, 1)
             lifecycleOwner.registry.currentState = Lifecycle.State.CREATED
             runtime.recordingCommercials?.let { runtime.skipRecordingCommercial(it, CommercialBreak(5000, 15_000)) }
         }

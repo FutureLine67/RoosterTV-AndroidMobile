@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import com.nuvio.app.R
+import com.nuvio.app.test.assumePosixPaths
 import java.io.File
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,6 +26,7 @@ import kotlin.test.assertTrue
 class StartupReportSharingTest {
     @Test
     fun sharesSeparateReadableTextAttachmentsWithTheFullUtf8Report() {
+        assumePosixPaths()
         val context = RuntimeEnvironment.getApplication()
         val info = ProviderInfo().apply {
             authority = "${context.packageName}.fileprovider"

@@ -3,6 +3,7 @@ package com.nuvio.app.features.livetv
 import android.app.Application
 import com.nuvio.app.features.livetv.data.LiveTvAtomicSmallFile
 import com.nuvio.app.features.livetv.data.LiveTvDirs
+import com.nuvio.app.test.assumePosixFileKeys
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -22,7 +23,10 @@ class LiveTvAtomicSmallFileTest {
     private lateinit var store: LiveTvAtomicSmallFile
     private val name = "calendar_phone_plans_v1.json"
     private fun target() = File(root, "livetv/state/$name")
-    @Before fun setup() { root = Files.createTempDirectory("nuvio-plans-").toFile(); store = LiveTvAtomicSmallFile(root) }
+    @Before fun setup() {
+        root = Files.createTempDirectory("nuvio-plans-").toFile(); store = LiveTvAtomicSmallFile(root)
+        assumePosixFileKeys()
+    }
     @After fun cleanup() {
         // Files.walk does not follow symbolic links; every deletion stays under this test root.
         Files.walk(root.toPath()).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach(Files::deleteIfExists) }

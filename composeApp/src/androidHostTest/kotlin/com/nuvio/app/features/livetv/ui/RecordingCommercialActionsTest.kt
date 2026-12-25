@@ -30,8 +30,11 @@ import kotlin.test.assertEquals
 class RecordingCommercialActionsTest {
     @get:Rule val compose = createComposeRule()
     private val profile = MutableStateFlow(1)
-    private val profileState = MutableStateFlow(ProfileState(isLoaded = true,
-        activeProfile = NuvioProfile(id = "profile-a", userId = "account-a")))
+    @Suppress("UNCHECKED_CAST")
+    private val profileState: MutableStateFlow<ProfileState>
+        get() = (ProfileRepository::class.java.getDeclaredField("_state").apply { isAccessible = true }
+            .get(ProfileRepository) as MutableStateFlow<ProfileState>)
+    private var previousProfileState: ProfileState? = null
     private val rec = LiveTvRecording("id", "ch", "Channel", null, "Show", startedAtMs = 1, stopAtMs = 100_001,
         dir = "/owned/id", durationSec = 100.0, status = RecordingStatus.DONE)
     private val recordings = MutableStateFlow(listOf(rec))
@@ -42,10 +45,11 @@ class RecordingCommercialActionsTest {
         override val lifecycle: Lifecycle get() = registry
     }
     @Before fun setup() {
-        mockkObject(LiveTvPreferences, ProfileRepository, LiveTvRecorder, RecordingCommercialDetection, RecordingCommercialPlatform)
+        mockkObject(LiveTvPreferences, LiveTvRecorder, RecordingCommercialDetection, RecordingCommercialPlatform)
         every { LiveTvPreferences.activeProfile } returns profile
-        every { ProfileRepository.activeProfileId } answers { profile.value }
-        every { ProfileRepository.state } returns profileState
+        previousProfileState = profileState.value
+        profileState.value = ProfileState(isLoaded = true,
+            activeProfile = NuvioProfile(id = "profile-a", userId = "account-a"))
         every { LiveTvRecorder.recordings } returns recordings
         every { RecordingCommercialPlatform.available() } returns true
         every { RecordingCommercialPlatform.supports(rec) } returns true
@@ -55,7 +59,8 @@ class RecordingCommercialActionsTest {
     }
     @After fun cleanup() {
         compose.runOnIdle { mounted.value = false }; compose.waitForIdle()
-        unmockkObject(LiveTvPreferences, ProfileRepository, LiveTvRecorder, RecordingCommercialDetection, RecordingCommercialPlatform)
+        unmockkObject(LiveTvPreferences, LiveTvRecorder, RecordingCommercialDetection, RecordingCommercialPlatform)
+        previousProfileState?.let { profileState.value = it }
     }
     private fun show() {
         compose.setContent { CompositionLocalProvider(LocalLifecycleOwner provides owner) {

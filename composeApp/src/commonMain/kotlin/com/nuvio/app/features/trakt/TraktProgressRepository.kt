@@ -113,8 +113,13 @@ object TraktProgressRepository {
         scope.launch {
             while (true) {
                 delay(refreshIntervalMs)
-                TraktAuthRepository.ensureLoaded()
-                TraktSettingsRepository.ensureLoaded()
+                runCatching {
+                    TraktAuthRepository.ensureLoaded()
+                    TraktSettingsRepository.ensureLoaded()
+                }.onFailure { error ->
+                    if (error is CancellationException) throw error
+                    log.w { "Periodic Trakt settings load failed: ${error.message}" }
+                }
                 if (!shouldUseTraktProgress(
                         isAuthenticated = TraktAuthRepository.isAuthenticated.value,
                         source = TraktSettingsRepository.uiState.value.watchProgressSource,

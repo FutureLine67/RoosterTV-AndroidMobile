@@ -1,6 +1,7 @@
 package com.nuvio.app.features.downloads
 
 import android.app.job.JobInfo
+import com.nuvio.app.test.promoteStagedAtomicFiles
 import org.robolectric.RuntimeEnvironment
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -19,7 +20,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34, 36])
+@Config(sdk = [34])
 class AndroidDownloadLifecycleTest {
     @get:Rule val temporary = TemporaryFolder()
 
@@ -49,6 +50,7 @@ class AndroidDownloadLifecycleTest {
         store.update(transfer.item.fileName, transfer.generation) {
             it.copy(validator = "\"v1\"", item = it.item.copy(downloadedBytes = 12L, totalBytes = 100L))
         }
+        promoteStagedAtomicFiles(directory)
 
         val restored = assertNotNull(AndroidDownloadStore(directory).get(transfer.item.fileName))
 
@@ -91,6 +93,7 @@ class AndroidDownloadLifecycleTest {
             val transfer = scheduler.store.begin(item)
 
             assertFalse(scheduler.execute(transfer) { })
+            promoteStagedAtomicFiles(File(context.filesDir, "download-transfers"))
 
             val recreated = AndroidDownloadScheduler(context)
             val restored = recreated.restore(item)

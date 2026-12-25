@@ -82,7 +82,8 @@ internal object CalendarLiveBells {
             !(NuvioTitleFind.seriesHint(program) == false && program.stopMs <= LiveTvClock.nowMs())
 
     /** A lookup remains tied to this actual provider listing, even when metadata is cached. */
-    internal suspend fun isCurrentProgram(program: EpgProgram, channel: LiveChannel, profile: Int, generation: Int): Boolean = withContext(Dispatchers.Default) {
+    internal suspend fun isCurrentProgram(program: EpgProgram, channel: LiveChannel, profile: Int, generation: Int,
+        dispatcher: CoroutineDispatcher = Dispatchers.Default): Boolean = withContext(dispatcher) {
         if (!admitted(program, channel, profile, generation)) return@withContext false
         val shift = LiveTvPreferences.currentSettings().epgOffsetMinutes * 60_000L
         val raw = try { EpgStore.program(channel.key, program.startMs - shift) }
@@ -119,7 +120,8 @@ internal data class CalendarLiveBellUi(val on: Boolean, val movie: Boolean, val 
 
 @Composable
 internal fun rememberCalendarLiveBell(program: EpgProgram, channel: LiveChannel, enabled: Boolean = true,
-    resolver: CalendarLiveTitleResolver = CalendarLiveBells.resolver): CalendarLiveBellUi? {
+    resolver: CalendarLiveTitleResolver = CalendarLiveBells.resolver,
+    dispatcher: CoroutineDispatcher = Dispatchers.Default): CalendarLiveBellUi? {
     val profile by LiveTvPreferences.activeProfile.collectAsStateWithLifecycle()
     val generation by LiveTvRepository.guideGeneration.collectAsStateWithLifecycle()
     val follows by CalendarRepository.follows.collectAsStateWithLifecycle()
@@ -136,7 +138,7 @@ internal fun rememberCalendarLiveBell(program: EpgProgram, channel: LiveChannel,
         if (!visible || !CalendarLiveBells.admitted(program, channel, profile, generation)) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             CalendarRepository.ensureLoaded()
-            if (!CalendarLiveBells.isCurrentProgram(program, channel, profile, generation)) return@repeatOnLifecycle
+            if (!CalendarLiveBells.isCurrentProgram(program, channel, profile, generation, dispatcher)) return@repeatOnLifecycle
             val found = withContext(Dispatchers.Default) { resolver.resolve(program, channel) }
             currentCoroutineContext().ensureActive()
             if (CalendarLiveBells.admitted(program, channel, profile, generation)) title = found

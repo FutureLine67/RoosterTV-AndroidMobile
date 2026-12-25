@@ -1,6 +1,7 @@
 package com.nuvio.app.features.livetv.record
 
 import com.nuvio.app.features.livetv.data.parseObject
+import com.nuvio.app.test.assumeSymbolicLinks
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -175,6 +176,7 @@ class RecordingMoveTransactionTest {
     }
 
     @Test fun `linked media and nested directory entries cannot be copied or delete their targets`() {
+        assumeSymbolicLinks()
         val file = fixture()
         val outside = temporary.newFile().apply { writeText("outside media") }
         val linkedMedia = File(file.source, "extra.ts").toPath()

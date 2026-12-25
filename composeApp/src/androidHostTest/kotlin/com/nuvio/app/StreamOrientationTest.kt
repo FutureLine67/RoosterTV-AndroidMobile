@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import android.content.pm.ActivityInfo
 import androidx.compose.ui.test.junit4.createComposeRule
+import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.AddonStorage
@@ -23,6 +24,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -117,6 +119,7 @@ class StreamOrientationTest {
     }
 
     private fun verifySavedBingeGroupOrientation(reuseBingeGroup: Boolean) {
+        assumeTrue("Custom addons require the full build", AppFeaturePolicy.pluginsEnabled)
         PlayerSettingsRepository.ensureLoaded()
         PlayerSettingsRepository.setStreamReuseLastLinkEnabled(false)
         PlayerSettingsRepository.setStreamAutoPlayMode(StreamAutoPlayMode.MANUAL)

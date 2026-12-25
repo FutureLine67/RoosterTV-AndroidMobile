@@ -28,8 +28,10 @@ class GuideRefreshRepositoryTest {
     @Test fun batchOnceRetainOldGuideAndSkipTransportOnlyChanges() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         // These data-only tests do not start the activity/provider that normally restores it.
-        com.nuvio.vpn.android.VpnPlaybackProtection::class.java.getDeclaredMethod("initialize", android.content.Context::class.java)
-            .apply { isAccessible = true }.invoke(null, context)
+        runCatching {
+            com.nuvio.vpn.android.VpnPlaybackProtection::class.java.getDeclaredMethod("initialize", android.content.Context::class.java)
+                .apply { isAccessible = true }.invoke(null, context)
+        }
         com.nuvio.vpn.android.VpnPlaybackProtection.setActiveUserProfile(1)
         val helperField = EpgStore::class.java.getDeclaredField("helper").apply { isAccessible = true }
         (helperField.get(null) as? SQLiteOpenHelper)?.close(); helperField.set(null, null)

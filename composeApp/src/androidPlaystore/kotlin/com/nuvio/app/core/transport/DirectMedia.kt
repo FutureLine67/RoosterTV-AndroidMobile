@@ -10,8 +10,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /** Play has no app VPN, service, routing policy or native libraries. Use Android networking. */
-internal class VpnHttpClient private constructor(private val client: OkHttpClient) : Call.Factory by client {
-    fun routedClient(): OkHttpClient = client
+internal class VpnHttpClient private constructor(private val baseline: OkHttpClient) : Call.Factory by baseline {
+    fun routedClient(): OkHttpClient = baseline
 
     companion object {
         fun wrap(client: OkHttpClient) = VpnHttpClient(client)
@@ -28,6 +28,8 @@ internal object VpnByteBufferDataSources {
 internal object VpnPlaybackProtection {
     interface NativeProxy : AutoCloseable { fun address(): String }
 
+    private val recoveryListeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+
     fun activeUserProfile() = 1
     fun initializeActiveUserProfile(id: Int) = Unit
     fun removeUserProfile(id: Int) = Unit
@@ -38,7 +40,14 @@ internal object VpnPlaybackProtection {
     fun isOn() = false
     fun observeSettings(callback: () -> Unit) = AutoCloseable {}
     fun observeNetworkRecovery(callback: () -> Unit) = AutoCloseable {}
-    fun observeConnectionRecovered(callback: () -> Unit) = AutoCloseable {}
+    fun observeConnectionRecovered(callback: () -> Unit): AutoCloseable {
+        recoveryListeners += callback
+        return AutoCloseable { recoveryListeners -= callback }
+    }
+    @JvmStatic
+    fun connectionRecovered() {
+        recoveryListeners.toList().forEach { it() }
+    }
     fun beforeRequest(source: String, cancelled: () -> Boolean = { false }) {
         if (cancelled()) throw java.io.InterruptedIOException("Cancelled")
     }

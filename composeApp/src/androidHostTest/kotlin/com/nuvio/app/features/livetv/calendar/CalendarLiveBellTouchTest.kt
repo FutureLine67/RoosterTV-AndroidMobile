@@ -15,6 +15,7 @@ import com.nuvio.app.features.livetv.data.importFromSync
 import com.nuvio.app.features.livetv.model.*
 import com.nuvio.app.features.livetv.ui.*
 import io.mockk.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.*
 import org.junit.runner.RunWith
@@ -112,7 +113,7 @@ class CalendarLiveBellTouchTest {
         preferences.editCalendarFollows { CalendarFollows.merge("""[{"id":"future","type":"future","data":{"keep":7}}]""", listOf(release)) }
         follows.value = CalendarFollows.decode(preferences.calendarFollowsNow())
         val source = resolver()
-        compose.setContent { NuvioTheme { rememberCalendarLiveBell(program, channel, resolver = source)?.let { CalendarLiveBellChip(it) } } }
+        compose.setContent { NuvioTheme { rememberCalendarLiveBell(program, channel, resolver = source, dispatcher = Dispatchers.Unconfined)?.let { CalendarLiveBellChip(it) } } }
         compose.waitUntil(3_000) { compose.onAllNodesWithText("Put this airing on Calendar").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Put this airing on Calendar").performClick()
         compose.onNodeWithText("Remove this airing").assertExists()
@@ -209,7 +210,7 @@ class CalendarLiveBellTouchTest {
     @Test fun generatedPastLockedAndReplacedProgramsDoNotExposeAMovieBellOrStartMetadata() {
         val shown = mutableStateOf(program.copy(eventScheduleEstimatedEnd = true))
         val source = resolver()
-        compose.setContent { NuvioTheme { rememberCalendarLiveBell(shown.value, channel, resolver = source)?.let { CalendarLiveBellChip(it) } } }
+        compose.setContent { NuvioTheme { rememberCalendarLiveBell(shown.value, channel, resolver = source, dispatcher = Dispatchers.Unconfined)?.let { CalendarLiveBellChip(it) } } }
         compose.onNodeWithText("Put this airing on Calendar").assertDoesNotExist()
         compose.runOnIdle { shown.value = program.copy(startMs = now - 7_200_000, stopMs = now - 1) }
         compose.onNodeWithText("Put this airing on Calendar").assertDoesNotExist()

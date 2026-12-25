@@ -64,7 +64,7 @@ class PlaylistStreamFormatRepositoryTest {
         }
         every { EpgStore.fingerprint() } returns null
         mockkObject(LiveTvRepository, recordPrivateCalls = true)
-        coEvery { LiveTvRepository["rebuildLocked"](any<Boolean>()) } coAnswers {
+        coEvery { LiveTvRepository["rebuildLocked"](any<Boolean>(), any<Boolean>()) } coAnswers {
             rebuildStarted.complete(Unit)
             releaseRebuild.await()
         }
@@ -117,7 +117,7 @@ class PlaylistStreamFormatRepositoryTest {
         operationStarted = true
         LiveTvRepository.setXtreamStreamFormat(format)
         assertTrue(scope.coroutineContext[Job]!!.children.none { it !in baselineJobs })
-        coVerify(exactly = 0) { LiveTvRepository["rebuildLocked"](any<Boolean>()) }
+        coVerify(exactly = 0) { LiveTvRepository["rebuildLocked"](any<Boolean>(), any<Boolean>()) }
         assertTrue(providerRequests.isEmpty())
         assertTrue(guideRequests.isEmpty())
         assertEquals(0, addonRequests.get())

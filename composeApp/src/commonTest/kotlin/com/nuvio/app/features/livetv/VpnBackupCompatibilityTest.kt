@@ -7,6 +7,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class VpnBackupCompatibilityTest {
     @Test fun genericStoreKeepsOpaqueVpnBackupOnExport() {
@@ -16,6 +17,8 @@ class VpnBackupCompatibilityTest {
         val vpn = buildJsonObject { put("t", "str"); put("v", "opaque future VPN configuration") }
         store.importFromSync(buildJsonObject { put("vpn_profiles_v1", vpn) })
         // A generic backup store must preserve the VPN entry without applying device-global profiles.
-        assertEquals(vpn, store.exportForSync()["vpn_profiles_v1"])
+        // The Play Store build has no VPN profiles, so its export drops the unsupported key.
+        val exported = store.exportForSync()["vpn_profiles_v1"]
+        if (com.nuvio.app.features.livetv.data.supportsVpnProfiles) assertEquals(vpn, exported) else assertNull(exported)
     }
 }

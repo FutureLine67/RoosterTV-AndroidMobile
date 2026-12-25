@@ -1,19 +1,25 @@
 package com.nuvio.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -98,13 +104,16 @@ internal fun PlayerDestination(
         onDispose { com.nuvio.app.connect.ConnectPlaybackBridge.clear() }
     }
     // Full handoff: while this phone is connected to a TV, opening the phone player sends the
-    // item to the TV instead of starting a local decoder. A failed handoff plays on the phone.
-    val handoffReceiverName = ConnectRuntime.controller.snapshot()
-        .selectedReceiver?.name?.takeIf { it.isNotBlank() } ?: "the TV"
-    var handoffSending by remember(route.launchId) { mutableStateOf(ConnectRuntime.handoffActive()) }
-    if (handoffSending) {
+    // item to the TV instead of starting a local decoder. A failed handoff stays on this screen;
+    // it never starts local playback while handoff is on.
+    val connectUi by ConnectRuntime.controller.ui.collectAsState()
+    val handoffReceiverName = connectUi.selectedReceiver?.name?.takeIf { it.isNotBlank() } ?: "the TV"
+    var handoffError by remember(route.launchId) { mutableStateOf<String?>(null) }
+    var handoffRetry by remember(route.launchId) { mutableIntStateOf(0) }
+    if (connectUi.handoffActive) {
         val latestOnBack by rememberUpdatedState(onBack)
-        LaunchedEffect(route.launchId) {
+        LaunchedEffect(route.launchId, handoffRetry) {
+            handoffError = null
             val failure = ConnectRuntime.sendHandoff(
                 intent = launch.toConnectTransferIntent(),
                 source = ConnectMediaSource(url = launch.sourceUrl, headers = launch.sourceHeaders),
@@ -114,10 +123,10 @@ internal fun PlayerDestination(
                 latestOnBack()
             } else {
                 val message = (failure as? ConnectApiException)?.message
-                    ?: "The TV could not start this item. Playing on this phone."
+                    ?: "The TV could not start this item. Try again."
                 NuvioToastController.show(message)
                 ConnectRuntime.controller.reportError(message)
-                handoffSending = false
+                handoffError = message
             }
         }
         Box(
@@ -128,20 +137,42 @@ internal fun PlayerDestination(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.padding(horizontal = 24.dp),
             ) {
-                CircularProgressIndicator()
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    "Sending to $handoffReceiverName...",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Handoff is on. The TV will play this item.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    textAlign = TextAlign.Center,
-                )
+                val error = handoffError
+                if (error == null) {
+                    CircularProgressIndicator()
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "Sending to $handoffReceiverName...",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Handoff is on. The TV will play this item.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        textAlign = TextAlign.Center,
+                    )
+                } else {
+                    Text(
+                        error,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Handoff is on. Playback stays on $handoffReceiverName.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Button(onClick = { handoffRetry += 1 }) { Text("Try again") }
+                        OutlinedButton(onClick = { latestOnBack() }) { Text("Back") }
+                    }
+                }
             }
         }
         return

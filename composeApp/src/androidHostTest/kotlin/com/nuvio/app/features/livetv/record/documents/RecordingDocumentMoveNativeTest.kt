@@ -5,6 +5,7 @@ import com.nuvio.app.features.livetv.record.LiveTvRecording
 import com.nuvio.app.features.livetv.record.ManagedRecordingStorage
 import com.nuvio.app.features.livetv.record.RecordingStatus
 import com.nuvio.app.features.livetv.record.RecordingStorageChoice
+import com.nuvio.app.test.assumePosixFileKeys
 import kotlinx.coroutines.CancellationException
 import org.junit.After
 import org.junit.Before
@@ -46,6 +47,7 @@ class RecordingDocumentMoveNativeTest {
         storage = ManagedRecordingStorage { listOf(RecordingStorageChoice("", "Internal", originalRoot.path, Long.MAX_VALUE),
             RecordingStorageChoice(destinationId, "External", destinationRoot.path, Long.MAX_VALUE)) }
         lease = RecordingDocumentIoLease { true }
+        assumePosixFileKeys()
     }
     @After fun cleanup() {
         lease.close()

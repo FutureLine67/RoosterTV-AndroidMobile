@@ -923,7 +923,7 @@ internal fun MainAppContent(
                 return false
             }
             // Full handoff: while connected to a TV, every play goes to the TV, also when an
-            // external player is selected. A failed handoff falls back to the external player.
+            // external player is selected. A failed handoff never opens a phone player.
             if (com.nuvio.app.connect.ConnectRuntime.handoffActive()) {
                 val failure = com.nuvio.app.connect.ConnectRuntime.sendHandoff(
                     intent = launch.toConnectTransferIntent(),
@@ -939,9 +939,10 @@ internal fun MainAppContent(
                     return true
                 }
                 val message = (failure as? com.nuvio.app.connect.ConnectApiException)?.message
-                    ?: "The TV could not start this item. Playing on this phone."
+                    ?: "The TV could not start this item. Try again."
                 NuvioToastController.show(message)
                 com.nuvio.app.connect.ConnectRuntime.controller.reportError(message)
+                return true
             }
             pendingLiveTvLaunch.cancel()
 

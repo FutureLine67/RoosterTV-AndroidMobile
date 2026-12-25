@@ -1,5 +1,6 @@
 package com.nuvio.app.features.livetv.record
 
+import com.nuvio.app.test.assumeSymbolicLinks
 import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
@@ -107,6 +108,7 @@ class RecordingCommercialFilesTest {
         assertTrue(RecordingCommercialFiles.markers(rec) { true }.isEmpty())
     }
     @Test fun foreignIdentityOversizedInfoAndLinkedMediaAreRejected() = runBlocking {
+        assumeSymbolicLinks()
         info.writeText(rec.copy(id = "other").toJson().toString())
         assertFailsWith<IllegalStateException> { RecordingCommercialFiles.input(rec) { true } }
         info.writeText(" ".repeat(RecordingCommercialMetadata.MAX_INFO_BYTES + 1))

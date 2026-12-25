@@ -4,6 +4,7 @@ import android.app.Application
 import com.nuvio.app.features.livetv.record.LiveTvRecording
 import com.nuvio.app.features.livetv.record.RecordingOptimizationState
 import com.nuvio.app.features.livetv.record.RecordingStatus
+import com.nuvio.app.test.assumePosixFileKeys
 import com.nuvio.app.features.livetv.record.optimize.HevcConversionResult
 import kotlinx.coroutines.*
 import org.junit.Rule
@@ -100,6 +101,7 @@ class RecordingDocumentHevcConversionTest {
     }
 
     @Test fun capacityLossAfterStagingDoesNotStartEncoderOrPublish() = runBlocking {
+        assumePosixFileKeys()
         val reads = AtomicInteger()
         val access = Access()
         assertEquals("SKIPPED", conversion(free = { if (reads.incrementAndGet() == 1) room else 1 }).convert(access, {}) { true }.phase)
@@ -108,6 +110,7 @@ class RecordingDocumentHevcConversionTest {
     }
 
     @Test fun skippedMissingEmptyMismatchedOrNotSmallerOutputsNeverPublishAndRetireStaging() = runBlocking {
+        assumePosixFileKeys()
         for (mode in 0..4) {
             val access = Access()
             val result = conversion { _, output, _ ->
@@ -124,6 +127,7 @@ class RecordingDocumentHevcConversionTest {
     }
 
     @Test fun sourceRevokedAfterStageCannotReachTheEncoderOrPublication() = runBlocking {
+        assumePosixFileKeys()
         val access = Access().apply { afterStage = { admitted.set(false) } }
         assertFailsWith<CancellationException> { conversion().convert(access, {}) { true } }
         assertEquals(0, encoderCount.get()); assertEquals(0, access.published); assertRetired(access)
@@ -142,6 +146,7 @@ class RecordingDocumentHevcConversionTest {
     }
 
     @Test fun cancellationWaitsForNativeRetirementBeforeClosingInputOrAccess() = runBlocking {
+        assumePosixFileKeys()
         val access = Access()
         val started = CompletableDeferred<File>()
         val retiring = CompletableDeferred<Unit>()
@@ -164,6 +169,7 @@ class RecordingDocumentHevcConversionTest {
     }
 
     @Test fun permissionLossCancelsAnInFlightEncoderWithoutWaitingForAProgressCallback() = runBlocking {
+        assumePosixFileKeys()
         val access = Access()
         val started = CompletableDeferred<Unit>()
         val allowed = AtomicBoolean(true)
@@ -177,6 +183,7 @@ class RecordingDocumentHevcConversionTest {
     }
 
     @Test fun publicationFailureClosesAccessAndOnlyRemovesItsOwnedNativeCopies() = runBlocking {
+        assumePosixFileKeys()
         val original = temporary.newFile("saved-original.ts").apply { writeBytes(byteArrayOf(1, 2, 3)) }
         val access = Access().apply { publicationError = IOException("Synthetic provider write failure") }
         assertFailsWith<IOException> { conversion().convert(access, {}) { true } }
@@ -185,6 +192,7 @@ class RecordingDocumentHevcConversionTest {
     }
 
     @Test fun verifiedSmallerOutputIsPublishedOnceAndOnlyPublicationCanReportDone() = runBlocking {
+        assumePosixFileKeys()
         val access = Access()
         val progress = mutableListOf<Int>()
         val result = conversion().convert(access, { progress += it }) { true }
@@ -196,6 +204,7 @@ class RecordingDocumentHevcConversionTest {
     }
 
     @Test fun cleanupRejectsForeignDirectoriesAndChangedInputIdentityWithoutWalkingThem() {
+        assumePosixFileKeys()
         val work = RecordingDocumentHevcWork.open(root)
         val input = work.input("ts").apply { writeBytes(ByteArray(100)) }
         work.requireInput(input, 100)

@@ -11,6 +11,8 @@ import com.nuvio.app.features.player.prepareExternalPlayerLaunch
 import com.nuvio.app.features.player.SubtitleAddonRequest
 import com.nuvio.app.features.player.SubtitleRepository
 import com.nuvio.app.features.streams.StreamSubtitle
+import com.nuvio.app.test.assumePosixPaths
+import com.nuvio.app.test.promoteStagedAtomicFiles
 import java.io.File
 import java.net.URI
 import java.util.Collections
@@ -85,6 +87,10 @@ class DownloadSubtitlesTest {
             server.shutdown()
         }
 
+        // Android AtomicFile uses POSIX rename-to-replace. Robolectric calls the host
+        // File.renameTo, which cannot replace an existing file on Windows.
+        promoteStagedAtomicFiles(File(context.filesDir, "download-transfers"))
+        promoteStagedAtomicFiles(File(scheduler.directory, item.fileName + ".subtitles"))
         val restored = AndroidDownloadScheduler(context).restore(item)
         val uri = assertNotNull(restored.localFileUri)
         val tracks = DownloadSubtitles.localSubtitles(uri)
@@ -157,6 +163,7 @@ class DownloadSubtitlesTest {
 
     @Test
     fun externalPlayersReceiveReadableLocalSubtitlesWithoutAddonRequests(): Unit = runBlocking {
+        assumePosixPaths()
         val context = RuntimeEnvironment.getApplication()
         val provider = ProviderInfo().apply {
             authority = "${context.packageName}.fileprovider"

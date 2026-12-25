@@ -1,6 +1,7 @@
 package com.nuvio.app.features.livetv.record.documents
 
 import android.app.Application
+import com.nuvio.app.test.assumePosixFileKeys
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -30,6 +31,7 @@ class AndroidRecordingDocumentStoreTest {
         fixture = Files.createTempDirectory("nuvio-doc-store-").toFile()
         files = File(fixture, "files").apply { check(mkdir()) }
         store = AndroidRecordingDocumentStore(files)
+        assumePosixFileKeys()
     }
     @After fun cleanup() {
         // No FOLLOW_LINKS: a linked candidate/root never grants authority over its target.

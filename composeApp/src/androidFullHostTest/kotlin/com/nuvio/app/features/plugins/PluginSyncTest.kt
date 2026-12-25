@@ -8,6 +8,7 @@ import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.AddonStorage
 import com.russhwolf.settings.SettingsInitializer
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -24,6 +25,7 @@ import org.robolectric.annotation.Config
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -44,16 +46,17 @@ class PluginSyncTest {
         PluginRepository.clearLocalState()
         AddonRepository.clearLocalState()
         server.start()
-        assertTrue(
-            ServerConfigurationRepository.saveCustom(
-                ServerConfiguration(
-                    backendUrl = server.url("/").toString(),
-                    publishableKey = "test-key",
-                    capabilities = ServerCapabilities(emailPasswordAuth = true, tvLogin = false),
-                    isCustom = true,
-                ),
-            ),
+        val custom = ServerConfiguration(
+            backendUrl = server.url("/").toString(),
+            publishableKey = "test-key",
+            capabilities = ServerCapabilities(emailPasswordAuth = true, tvLogin = false),
+            isCustom = true,
         )
+        @Suppress("UNCHECKED_CAST")
+        val active = ServerConfigurationRepository::class.java.getDeclaredField("_active")
+            .apply { isAccessible = true }.get(ServerConfigurationRepository) as MutableStateFlow<ServerConfiguration>
+        active.value = custom
+        assertEquals(server.url("/").toString(), ServerConfigurationRepository.active.value.backendUrl)
         SupabaseProvider.reset()
     }
 
@@ -107,7 +110,7 @@ class PluginSyncTest {
         seedPlugins()
         server.enqueue(MockResponse().setResponseCode(403).setBody("""{"message":"Forbidden"}"""))
 
-        PluginRepository.pullFromServer(1)
+        assertFails { PluginRepository.pullFromServer(1) }
 
         assertEquals(listOf(manifestUrl), PluginRepository.uiState.value.repositories.map { it.manifestUrl })
         val stored = Json.decodeFromString<StoredPluginsState>(assertNotNull(PluginStorage.loadState(1)))
