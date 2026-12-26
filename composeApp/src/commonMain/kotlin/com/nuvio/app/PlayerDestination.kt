@@ -40,6 +40,7 @@ import com.nuvio.app.features.player.ExternalPlayerPlatform
 import com.nuvio.app.features.player.PlayerLaunch
 import com.nuvio.app.features.player.PlayerLaunchStore
 import com.nuvio.app.features.player.PlayerScreen
+import com.nuvio.app.features.player.resolveConnectNextHandoff
 import com.nuvio.app.features.player.toConnectTransferIntent
 import com.nuvio.app.features.watchprogress.ResumePromptRepository
 import com.nuvio.app.navigation.NuvioNavigator
@@ -114,9 +115,11 @@ internal fun PlayerDestination(
         val latestOnBack by rememberUpdatedState(onBack)
         LaunchedEffect(route.launchId, handoffRetry) {
             handoffError = null
+            val nextHandoff = launch.resolveConnectNextHandoff()
             val failure = ConnectRuntime.sendHandoff(
-                intent = launch.toConnectTransferIntent(),
+                intent = launch.toConnectTransferIntent().copy(next = nextHandoff?.next),
                 source = ConnectMediaSource(url = launch.sourceUrl, headers = launch.sourceHeaders),
+                nextSource = nextHandoff?.source,
             )
             if (failure == null) {
                 NuvioToastController.show("Playing on $handoffReceiverName.")

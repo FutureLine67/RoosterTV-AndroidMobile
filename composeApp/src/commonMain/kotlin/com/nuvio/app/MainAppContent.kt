@@ -181,6 +181,7 @@ import com.nuvio.app.features.livetv.record.LiveTvRecorder
 import com.nuvio.app.features.livetv.record.LiveTvRecording
 import com.nuvio.app.features.player.PlayerLaunch
 import com.nuvio.app.features.player.PlayerLaunchStore
+import com.nuvio.app.features.player.resolveConnectNextHandoff
 import com.nuvio.app.features.player.toConnectTransferIntent
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.SubtitleLanguageOption
@@ -925,12 +926,14 @@ internal fun MainAppContent(
             // Full handoff: while connected to a TV, every play goes to the TV, also when an
             // external player is selected. A failed handoff never opens a phone player.
             if (com.nuvio.app.connect.ConnectRuntime.handoffActive()) {
+                val nextHandoff = launch.resolveConnectNextHandoff()
                 val failure = com.nuvio.app.connect.ConnectRuntime.sendHandoff(
-                    intent = launch.toConnectTransferIntent(),
+                    intent = launch.toConnectTransferIntent().copy(next = nextHandoff?.next),
                     source = com.nuvio.app.connect.ConnectMediaSource(
                         url = launch.sourceUrl,
                         headers = launch.sourceHeaders,
                     ),
+                    nextSource = nextHandoff?.source,
                 )
                 if (failure == null) {
                     val name = com.nuvio.app.connect.ConnectRuntime.controller.snapshot()

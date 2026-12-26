@@ -3,15 +3,26 @@ package com.nuvio.app.features.player
 import com.nuvio.app.connect.ConnectContent
 import com.nuvio.app.connect.ConnectIds
 import com.nuvio.app.connect.ConnectLocalPlayback
+import com.nuvio.app.connect.ConnectMediaRules
 import com.nuvio.app.connect.ConnectMediaSource
+import com.nuvio.app.connect.ConnectNext
 import com.nuvio.app.connect.ConnectPlaybackBridge
 import com.nuvio.app.connect.ConnectPreview
 import com.nuvio.app.connect.ConnectTrack
 import com.nuvio.app.connect.ConnectTracks
 import com.nuvio.app.connect.ConnectTransferIntent
 import com.nuvio.app.connect.sanitized
+import com.nuvio.app.features.debrid.DirectDebridPlayableResult
+import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
+import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.player.skip.PlayerNextEpisodeRules
+import com.nuvio.app.features.streams.StreamItem
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.random.Random
 
 /**
  * Adapter between the local player and the Rooster TV Connect controller. The local player is
@@ -118,6 +129,126 @@ internal fun PlayerLaunch.toConnectTransferIntent(): ConnectTransferIntent {
         next = null,
         audioLanguage = null,
     )
+}
+
+/** Prepared next episode: safe metadata for the TV and the transient source for media registration. */
+internal data class ConnectNextHandoff(
+    val next: ConnectNext,
+    val source: ConnectMediaSource,
+)
+
+/**
+ * Resolves the next episode and a playable HTTPS stream for an episode handoff. Returns null
+ * when there is no next episode, it has not aired, or no connect-compatible stream resolves.
+ */
+internal suspend fun PlayerLaunch.resolveConnectNextHandoff(): ConnectNextHandoff? {
+    val season = seasonNumber ?: return null
+    val episode = episodeNumber ?: return null
+    if (!parentMetaType.equals("series", ignoreCase = true) &&
+        !contentType.equals("series", ignoreCase = true)
+    ) return null
+    return runCatching {
+        withTimeoutOrNull(25_000L) {
+            val nextVideo = MetaDetailsRepository.fetch("series", parentMetaId)
+                ?.videos
+                ?.let { videos ->
+                    PlayerNextEpisodeRules.resolveNextEpisode(videos, season, episode)
+                } ?: return@withTimeoutOrNull null
+            val nextSeason = nextVideo.season ?: return@withTimeoutOrNull null
+            val nextEpisode = nextVideo.episode ?: return@withTimeoutOrNull null
+            if (!PlayerNextEpisodeRules.hasEpisodeAired(nextVideo.released)) {
+                return@withTimeoutOrNull null
+            }
+            PlayerStreamsRepository.loadEpisodeStreams(
+                type = parentMetaType,
+                videoId = nextVideo.id,
+                season = nextSeason,
+                episode = nextEpisode,
+                parentMetaId = parentMetaId,
+            )
+            // Use the first playable HTTPS stream as soon as its addon answers, without waiting
+            // for every other addon or plugin to finish its search.
+            val source = PlayerStreamsRepository.episodeStreamsState
+                .transformWhile { state ->
+                    val candidates = rankNextEpisodeStreams(
+                        state.groups.flatMap { group -> group.streams }
+                    )
+                    val match = candidates.firstNotNullOfOrNull { candidate ->
+                        resolveNextEpisodeSource(candidate, nextSeason, nextEpisode)
+                    }
+                    if (match != null) {
+                        emit(match)
+                        false
+                    } else {
+                        !state.isAnyLoading
+                    }
+                }
+                .firstOrNull() ?: return@withTimeoutOrNull null
+            val content = ConnectContent(
+                kind = "episode",
+                catalogId = parentMetaId,
+                videoId = nextVideo.id,
+                season = nextSeason,
+                episode = nextEpisode,
+            ).sanitized()
+            val title = ConnectIds.text(
+                "S$nextSeason E$nextEpisode - ${nextVideo.title}",
+                120,
+            )?.let { ConnectPreview(title = it) }
+            val ref = "next_" + (Random.nextLong() ushr 1).toString(36)
+            ConnectNextHandoff(
+                next = ConnectNext(ref = ref, content = content, preview = title),
+                source = source,
+            )
+        }
+    }.getOrNull()
+}
+
+private suspend fun resolveNextEpisodeSource(
+    candidate: StreamItem,
+    season: Int,
+    episode: Int,
+): ConnectMediaSource? {
+    val resolved = when (
+        val result = DirectDebridPlaybackResolver.resolveToPlayableStream(
+            candidate,
+            season,
+            episode,
+        )
+    ) {
+        is DirectDebridPlayableResult.Success -> result.stream
+        else -> return null
+    }
+    val url = resolved.playableDirectUrl?.trim().orEmpty()
+    if (!url.startsWith("https://", ignoreCase = true)) return null
+    val source = ConnectMediaSource(
+        url = url,
+        headers = sanitizePlaybackHeaders(resolved.behaviorHints.proxyHeaders?.request),
+    )
+    if (runCatching { ConnectMediaRules.descriptorFor(source, isGuest = false) }.isFailure) {
+        return null
+    }
+    return source
+}
+
+private fun PlayerLaunch.rankNextEpisodeStreams(streams: List<StreamItem>): List<StreamItem> {
+    val currentBingeGroup = bingeGroup?.trim()?.takeIf { it.isNotEmpty() }
+    val currentAddonId = stream?.addonId?.takeIf { it.isNotBlank() }
+    val currentAddonName = stream?.addonName?.takeIf { it.isNotBlank() }
+        ?: providerName.takeIf { it.isNotBlank() }
+    return streams.withIndex()
+        .sortedWith(
+            compareBy<IndexedValue<StreamItem>> {
+                when {
+                    currentBingeGroup != null &&
+                        it.value.behaviorHints.bingeGroup?.trim() == currentBingeGroup -> 0
+                    currentAddonId != null && it.value.addonId == currentAddonId -> 1
+                    currentAddonName != null && it.value.addonName == currentAddonName -> 2
+                    else -> 3
+                }
+            }.thenBy { it.index }
+        )
+        .map { it.value }
 }
 
 /** Opaque local media handle kept for safe UI metadata. Handoff registers the real source. */

@@ -59,10 +59,16 @@ object ConnectRuntime {
      * the UI thread and is not cancelled when the screen that started it closes. Returns the
      * failure, or null when the TV started the item.
      */
-    suspend fun sendHandoff(intent: ConnectTransferIntent, source: ConnectMediaSource?): Throwable? =
+    suspend fun sendHandoff(
+        intent: ConnectTransferIntent,
+        source: ConnectMediaSource?,
+        nextSource: ConnectMediaSource? = null,
+    ): Throwable? =
         withContext(Dispatchers.Default + NonCancellable) {
             ConnectPlaybackBridge.updateMediaSource(source)
-            runCatching { controller.sendCurrentStream(intent, fullHandoff = true) }.exceptionOrNull()
+            runCatching {
+                controller.sendCurrentStream(intent, fullHandoff = true, nextSource = nextSource)
+            }.exceptionOrNull()
         }
 
     /** Opens the Connect sheet for a title selected on a detail or live screen. */

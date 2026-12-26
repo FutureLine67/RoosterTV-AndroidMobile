@@ -407,6 +407,7 @@ class ConnectController(
     suspend fun sendCurrentStream(
         intent: ConnectTransferIntent? = null,
         fullHandoff: Boolean = false,
+        nextSource: ConnectMediaSource? = null,
     ): ConnectActiveSession? {
         val local = localPlayback()
         val resolved = intent ?: run {
@@ -428,7 +429,36 @@ class ConnectController(
         if (resolved.mode == "handoff" && resolved.positionMs < 0) {
             throw ConnectApiException("INVALID_REQUEST", "The start position is not valid.")
         }
-        return executeTransfer(resolved, fullHandoff = fullHandoff)
+        return executeTransfer(resolved, fullHandoff = fullHandoff, nextSource = nextSource)
+    }
+
+    private suspend fun registerHandoffNext(
+        next: ConnectNext?,
+        nextSource: ConnectMediaSource?,
+        token: String,
+        receiverId: String,
+        generation: String,
+    ): ConnectNext? {
+        if (next == null) return null
+        val mediaRef = next.mediaRef?.takeIf { it.isNotBlank() } ?: run {
+            val source = nextSource ?: return null
+            val descriptor = try {
+                ConnectMediaRules.descriptorFor(source, isGuest = _ui.value.mode == ConnectMode.Guest)
+            } catch (_: Throwable) {
+                return null
+            }
+            api.registerMediaReference(
+                token,
+                ConnectBodies.mediaReference(
+                    receiverId = receiverId,
+                    generation = generation,
+                    controllerId = controllerId,
+                    content = next.content,
+                    descriptor = descriptor,
+                ),
+            ).mediaRef
+        }
+        return next.copy(mediaRef = mediaRef)
     }
 
     /** Resolves the current item through the TV's own sources. No phone media stream is sent. */
@@ -452,6 +482,7 @@ class ConnectController(
     private suspend fun executeTransfer(
         intent: ConnectTransferIntent,
         fullHandoff: Boolean = false,
+        nextSource: ConnectMediaSource? = null,
     ): ConnectActiveSession? {
         val state = _ui.value
         val receiver = state.selectedReceiver ?: throw ConnectApiException("NO_EXACT_MATCH", "Choose a TV first.")
@@ -480,6 +511,17 @@ class ConnectController(
                 registered.mediaRef
             }
         } else null
+        val handoffNext = if (intent.mode == "handoff" && intent.next != null) {
+            runCatching {
+                registerHandoffNext(
+                    next = intent.next,
+                    nextSource = nextSource,
+                    token = token,
+                    receiverId = receiver.receiverId,
+                    generation = generation,
+                )
+            }.getOrNull()
+        } else null
         // The observer renews the lease and the TV acknowledges commands or reports events while a
         // request waits. With older servers that invalidates the prepared request ("The TV state
         // changed. Ask again."), so prepare and commit are retried with a fresh snapshot.
@@ -501,7 +543,7 @@ class ConnectController(
                 content = intent.content,
                 positionMs = if (intent.mode == "handoff") handoffPositionMs else null,
                 mediaRef = if (intent.mode == "handoff") handoffMediaRef else null,
-                next = if (intent.mode == "handoff") intent.next else null,
+                next = if (intent.mode == "handoff") handoffNext else null,
                 preview = intent.preview,
                 profileId = profileId,
                 audioLanguage = intent.audioLanguage,
