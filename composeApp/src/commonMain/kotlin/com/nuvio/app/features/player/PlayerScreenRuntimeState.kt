@@ -331,5 +331,6 @@ internal class PlayerScreenRuntime(
     // True while the player surface is out of composition for a Connect handoff: the engine is
     // released and its stream connection is closed, so the TV is the only active player.
     var connectLocalDetached by mutableStateOf(false)
+    var connectReleaseAwaiter: (suspend () -> Unit)? = null
     var connectResumePositionMs by mutableStateOf(0L)
 }

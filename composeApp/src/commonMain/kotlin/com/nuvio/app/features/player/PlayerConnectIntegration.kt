@@ -316,9 +316,19 @@ internal fun PlayerScreenRuntime.publishConnectPlayback() {
  * still holds the stream would make the TV go black after it starts. A failed commit reopens
  * the stream at the saved position.
  */
-internal suspend fun PlayerScreenRuntime.releaseForConnectCutover() = withContext(Dispatchers.Main.immediate) {
+internal suspend fun PlayerScreenRuntime.releaseForConnectCutover(): Long? = withContext(Dispatchers.Main.immediate) {
+    if (connectCutoverReleased) {
+        kotlinx.coroutines.withTimeout(10_000L) { connectReleaseAwaiter?.invoke() }
+        return@withContext connectResumePositionMs
+    }
+    val capturedController = playerController ?: error("Wait for the local player to be ready before transferring.")
+    val releaseAcknowledgement = capturedController as? PlayerReleaseAcknowledgement
+    if (releaseAcknowledgement == null) {
+        error("This player cannot confirm that its stream has closed.")
+    }
+    connectReleaseAwaiter = { releaseAcknowledgement.awaitRelease() }
     connectResumeAfterCutover = shouldPlay || playbackSnapshot.isPlaying
-    connectResumePositionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
+    connectResumePositionMs = (capturedController.currentSeekPositionMs() ?: playbackSnapshot.positionMs).coerceAtLeast(0L)
     connectCutoverReleased = true
     cancelNextEpisodeAutoPlay()
     cancelLiveEndReconnect(resetAttempts = true)
@@ -331,11 +341,14 @@ internal suspend fun PlayerScreenRuntime.releaseForConnectCutover() = withContex
     initialLoadCompleted = true
     playbackSnapshot = playbackSnapshot.copy(isPlaying = false, isLoading = false, isEnded = false)
     publishConnectPlayback()
+    kotlinx.coroutines.withTimeout(10_000L) { releaseAcknowledgement.awaitRelease() }
+    connectResumePositionMs
 }
 
 internal suspend fun PlayerScreenRuntime.restoreAfterFailedConnectCutover() = withContext(Dispatchers.Main.immediate) {
     if (!connectCutoverReleased) return@withContext
     connectCutoverReleased = false
+    connectReleaseAwaiter = null
     val resumePositionMs = connectResumePositionMs
     connectResumePositionMs = 0L
     // Live TV has no position to keep; VOD reopens where it stopped.

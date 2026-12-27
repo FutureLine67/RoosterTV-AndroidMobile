@@ -42,7 +42,7 @@ class ConnectController(
     private val nowMs: () -> Long = { connectNowMs() },
     private val localPlayback: () -> ConnectLocalPlayback = { ConnectPlaybackBridge.snapshot() },
     private val mediaSource: () -> ConnectMediaSource? = { ConnectPlaybackBridge.mediaSource() },
-    private val onCutover: suspend () -> Unit = {},
+    private val onCutover: suspend () -> Long? = { null },
     private val onCutoverFailed: suspend () -> Unit = {},
     private val onCutoverCommitted: () -> Unit = {},
     // Slow TVs and software decoders can take 20 s or more to show the first frame.
@@ -508,7 +508,7 @@ class ConnectController(
         val token = activeToken() ?: throw ConnectApiException("AUTH_REQUIRED", "Sign in or pair with the TV.")
         val generation = ensureGeneration(receiver, token)
         val controllingProfileId = activeProfileId()
-        val handoffPositionMs = if (intent.content.kind == "live") 0L else intent.positionMs.coerceAtLeast(0L)
+        var handoffPositionMs = if (intent.content.kind == "live") 0L else intent.positionMs.coerceAtLeast(0L)
         val profileId = when {
             _ui.value.mode == ConnectMode.Account && intent.mode == "handoff" -> activeProfileId()
             _ui.value.mode == ConnectMode.Guest && guestSignedIn -> activeProfileId()
@@ -602,7 +602,12 @@ class ConnectController(
             // The receiver is ready to open the item. Only now may the phone release its own player.
             if (!cutoverReleased) {
                 try {
-                    onCutover()
+                    val currentLocal = localPlayback()
+                    val finalPosition = onCutover()
+                    if (intent.mode == "handoff" && intent.content.kind != "live" && !fullHandoff &&
+                        !currentLocal.staged && currentLocal.content == intent.content && finalPosition != null) {
+                        handoffPositionMs = finalPosition.coerceAtLeast(0L)
+                    }
                 } catch (error: Throwable) {
                     runCatching {
                         api.cancel(

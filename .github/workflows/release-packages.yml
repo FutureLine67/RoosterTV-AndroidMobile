@@ -87,7 +87,7 @@ jobs:
           cp local.properties local.dev.properties
           chmod +x gradlew
           variant=${{ matrix.variant }}
-          ./gradlew :composeApp:testAndroidHostTest --tests '*ConnectAdvancePolicyTest' \
+          ./gradlew :composeApp:testAndroidHostTest --tests '*ConnectAdvancePolicyTest' --tests '*ConnectControllerTest' \
             -Pkotlin.compiler.execution.strategy=in-process --no-daemon --no-parallel --max-workers=1 \
             "-Dorg.gradle.jvmargs=-Xmx7g -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8"
           tasks=(":androidApp:assemble${variant}Release")
