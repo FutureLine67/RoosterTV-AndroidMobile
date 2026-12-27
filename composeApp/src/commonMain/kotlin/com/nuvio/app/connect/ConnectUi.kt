@@ -179,8 +179,15 @@ fun ConnectOverlayHost(modifier: Modifier = Modifier, showButton: Boolean = true
     val ui by controller.ui.collectAsState()
     var code by remember { mutableStateOf("") }
 
-    DisposableEffect(ui.sheetVisible) {
-        if (ui.sheetVisible) controller.startObserving() else controller.stopObserving()
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ -> controller.updateForeground(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) }
+        lifecycle.addObserver(observer)
+        controller.updateForeground(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
+        onDispose { controller.updateForeground(false); lifecycle.removeObserver(observer) }
+    }
+    DisposableEffect(ui.sheetVisible, ui.handoffActive) {
+        if (ui.sheetVisible || ui.handoffActive) controller.startObserving() else controller.stopObserving()
         onDispose { }
     }
 
@@ -197,7 +204,7 @@ fun ConnectOverlayHost(modifier: Modifier = Modifier, showButton: Boolean = true
     if (ui.sheetVisible) {
         Dialog(onDismissRequest = {
             controller.closeSheet()
-            controller.stopObserving()
+            if (!ui.handoffActive) controller.stopObserving()
         }) {
             Surface(
                 shape = RoundedCornerShape(20.dp),
@@ -322,6 +329,7 @@ fun ConnectOverlayHost(modifier: Modifier = Modifier, showButton: Boolean = true
                     Spacer(Modifier.height(8.dp))
 
                     Text("TVs on this account", style = MaterialTheme.typography.titleMedium)
+                    Text("TVs signed in to your account connect directly. A guest TV shows an 8-digit code; enter it below.")
                     if (ui.mode == ConnectMode.Account && !ui.signedIn) {
                         Text("Sign in on this phone to find your account TVs automatically.")
                     }
@@ -349,7 +357,7 @@ fun ConnectOverlayHost(modifier: Modifier = Modifier, showButton: Boolean = true
                             OutlinedButton(
                                 onClick = { controller.launch { selectReceiver(receiver) } },
                                 enabled = !ui.busy && !receiver.blocked,
-                            ) { Text(if (selected) "Selected" else "Select") }
+                            ) { Text(if (selected) "Connected" else "Connect") }
                         }
                     }
                     if (ui.mode == ConnectMode.Account && ui.signedIn) {
@@ -357,8 +365,8 @@ fun ConnectOverlayHost(modifier: Modifier = Modifier, showButton: Boolean = true
                     }
 
                     Spacer(Modifier.height(8.dp))
-                    Text("Pair as guest", style = MaterialTheme.typography.titleMedium)
-                    Text("Enter the 8-digit code shown on the TV. This access is temporary.")
+                    Text("Connect with code", style = MaterialTheme.typography.titleMedium)
+                    Text("For a TV that is not signed in, type the 8-digit code shown on the TV or receiver.")
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
                             value = code,
@@ -371,7 +379,7 @@ fun ConnectOverlayHost(modifier: Modifier = Modifier, showButton: Boolean = true
                         OutlinedButton(
                             onClick = { controller.launch { pairGuest(code) } },
                             enabled = !ui.busy && code.length == 8,
-                        ) { Text("Pair") }
+                        ) { Text("Connect") }
                     }
 
                     val selected = ui.selectedReceiver

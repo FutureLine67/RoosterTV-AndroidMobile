@@ -33,16 +33,7 @@ internal fun PlayerScreenRuntime.isAtNextEpisodeThreshold(): Boolean {
     ) return false
     // Preload: trigger source fetch before the button appears
     if (playerSettingsUiState.preloadNextEpisodeSources && !nextEpisodePreloadTriggered && nextEpisodeInfo != null && !isNetworkOffline()) {
-        val preloadLeadMs = maxOf(playerSettingsUiState.streamAutoPlayTimeoutSeconds.toLong() * 1_000L, 10_000L)
-            .coerceAtMost(30_000L)
-        val shouldPreloadByCard = PlayerNextEpisodeRules.shouldShowNextEpisodeCard(
-            positionMs = playbackSnapshot.positionMs + preloadLeadMs,
-            durationMs = playbackSnapshot.durationMs,
-            skipIntervals = skipIntervals,
-            thresholdMode = playerSettingsUiState.nextEpisodeThresholdMode,
-            thresholdPercent = playerSettingsUiState.nextEpisodeThresholdPercent,
-            thresholdMinutesBeforeEnd = playerSettingsUiState.nextEpisodeThresholdMinutesBeforeEnd,
-        )
+        val preloadLeadMs = 120_000L.coerceAtMost((playbackSnapshot.durationMs / 2).coerceAtLeast(0L))
         val shouldPreloadByEnd = playbackSnapshot.durationMs > 0L &&
             (playbackSnapshot.durationMs - playbackSnapshot.positionMs) <= preloadLeadMs
         val postCreditsSkipStartMs = PlayerNextEpisodeRules.postCreditsSkipStartMs(
@@ -50,8 +41,8 @@ internal fun PlayerScreenRuntime.isAtNextEpisodeThreshold(): Boolean {
             durationMs = playbackSnapshot.durationMs,
         )
         val shouldPreloadByPostCreditsSkip = postCreditsSkipStartMs != null &&
-            playbackSnapshot.positionMs + preloadLeadMs >= postCreditsSkipStartMs
-        if (shouldPreloadByCard || shouldPreloadByEnd || shouldPreloadByPostCreditsSkip) {
+            playbackSnapshot.positionMs >= postCreditsSkipStartMs
+        if (shouldPreloadByEnd || shouldPreloadByPostCreditsSkip) {
             preloadNextEpisodeSources()
         }
     }
@@ -303,6 +294,9 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
                     }
                 }
             }
+            if (!autoSelectTriggered && PlayerStreamsRepository.episodeStreamsState.value.isAnyLoading) {
+                withTimeoutOrNull(15_000L) { autoSelectSettled.await() }
+            }
             innerJob.cancel()
             if (selectedStream == null && !autoSelectTriggered) {
                 finishWithoutSelection()
@@ -316,6 +310,9 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
                 }
             }
             val completed = withTimeoutOrNull(NEXT_EPISODE_HARD_TIMEOUT_MS) { autoSelectSettled.await() }
+            if (!autoSelectTriggered && PlayerStreamsRepository.episodeStreamsState.value.isAnyLoading) {
+                withTimeoutOrNull(15_000L) { autoSelectSettled.await() }
+            }
             innerJob.cancel()
             if (completed == null && !autoSelectTriggered) {
                 val allStreams = PlayerStreamsRepository.episodeStreamsState.value.groups.flatMap { it.streams }

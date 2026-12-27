@@ -159,8 +159,10 @@ internal fun liveTvSettingsSearchEntries(): List<SettingsSearchEntry> {
         targetPage = SettingsPage.Sharing
         section = Res.string.sharing_section_backups
     }
+    targetPage = SettingsPage.Advanced
     row(Res.string.livetv_import_file, Res.string.livetv_import_file_description)
     row(Res.string.livetv_export_file, Res.string.livetv_export_file_description)
+    targetPage = if (sharing) SettingsPage.Sharing else SettingsPage.LiveTv
     if (sharing) section = Res.string.sharing_group_sync
     if (drive.available && !drive.connected && !sharing) row(Res.string.livetv_drive_sign_in, Res.string.livetv_drive_sign_in_description)
     if (drive.available && drive.connected) row(Res.string.livetv_drive_account)

@@ -121,6 +121,9 @@ data class ConnectTracks(
 )
 
 @Serializable
+data class ConnectAdvanceIntent(val intentId: String, val itemId: String, val nextRef: String, val leaseId: String, val expiresAtMs: Long, val confirmed: Boolean = false)
+
+@Serializable
 data class ConnectCurrentState(
     val sessionId: String? = null,
     val itemId: String? = null,
@@ -133,6 +136,10 @@ data class ConnectCurrentState(
     val preview: ConnectPreview? = null,
     val content: JsonObject? = null,
     val nextOffered: Boolean = false,
+    val naturalEnded: Boolean = false,
+    val autoplaySuspended: Boolean = true,
+    val advanceIntent: ConnectAdvanceIntent? = null,
+    val next: ConnectNext? = null,
     val trackRevision: Int? = null,
     val audioTrackId: String? = null,
     val subtitleTrackId: String? = null,

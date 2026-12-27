@@ -29,6 +29,8 @@ import kotlinx.serialization.json.putJsonObject
  * call and are only placed in the Authorization header. No token is ever added to a URL.
  */
 interface ConnectApi {
+    suspend fun registerNext(token: String, body: JsonObject) { throw UnsupportedOperationException("Next registration is unavailable") }
+    suspend fun confirmAdvance(token: String, body: JsonObject) { throw UnsupportedOperationException("Automatic advance is unavailable") }
     suspend fun directory(accountToken: String, controllerId: String? = null): DirectoryResult
     suspend fun claimGuest(accountToken: String?, body: JsonObject): GuestGrantResult
     suspend fun acquire(token: String, body: JsonObject): LeaseResult
@@ -122,6 +124,9 @@ class HttpConnectApi(
     private suspend fun postUnit(token: String?, path: String, body: JsonObject) {
         call(HttpMethod.Post, path, token, body)
     }
+
+    override suspend fun registerNext(token: String, body: JsonObject) { postUnit(token, "sessions/next", body) }
+    override suspend fun confirmAdvance(token: String, body: JsonObject) { postUnit(token, "sessions/advance-confirm", body) }
 
     override suspend fun directory(accountToken: String, controllerId: String?): DirectoryResult {
         // The service only reports block state for this controller when it is named in the query.

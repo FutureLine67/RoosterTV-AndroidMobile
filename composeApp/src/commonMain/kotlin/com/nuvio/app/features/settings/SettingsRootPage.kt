@@ -4,7 +4,10 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.profiles.AvatarRepository
+import com.nuvio.app.features.profiles.ActiveProfileMiniAvatar
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -21,6 +24,12 @@ internal fun LazyListScope.settingsRootContent(
             SettingsGroup(isTablet = isTablet) {
                 when (group) {
                     SettingsCategory.You -> {
+                        if (onSwitchProfileClick != null) {
+                            val state by ProfileRepository.state.collectAsState()
+                            val avatars by AvatarRepository.avatars.collectAsState()
+                            SettingsNavigationRow(title = state.activeProfile?.name ?: "Profile", description = "Change or edit your current profile", isTablet = isTablet, trailingContent = { ActiveProfileMiniAvatar(state.activeProfile, avatars, false, 36) }, onClick = onSwitchProfileClick)
+                            SettingsGroupDivider(isTablet = isTablet)
+                        }
                         SettingsPageRow(
                             page = SettingsPage.Account,
                             description = Res.string.compose_settings_root_account_description,
@@ -30,16 +39,6 @@ internal fun LazyListScope.settingsRootContent(
                         if(com.nuvio.app.features.sharing.SharingPlatform.available) {
                             SettingsGroupDivider(isTablet=isTablet)
                             SettingsPageRow(page=SettingsPage.Sharing,description=Res.string.settings_sharing_description,isTablet=isTablet,onPageClick=onPageClick)
-                        }
-                        if (onSwitchProfileClick != null) {
-                            SettingsGroupDivider(isTablet = isTablet)
-                            SettingsNavigationRow(
-                                title = stringResource(Res.string.compose_settings_root_switch_profile_title),
-                                description = stringResource(Res.string.compose_settings_root_switch_profile_description),
-                                icon = Icons.Default.People,
-                                isTablet = isTablet,
-                                onClick = onSwitchProfileClick,
-                            )
                         }
                         if (onWatchPartyClick != null) {
                             SettingsGroupDivider(isTablet = isTablet)
@@ -51,6 +50,17 @@ internal fun LazyListScope.settingsRootContent(
                                 onClick = onWatchPartyClick,
                             )
                         }
+                        SettingsGroupDivider(isTablet = isTablet)
+                        SettingsPageRow(
+                            page = SettingsPage.ContentDiscovery,
+                            description = Res.string.compose_settings_root_content_discovery_description,
+                            isTablet = isTablet,
+                            onPageClick = onPageClick,
+                        )
+
+                    }
+                    SettingsCategory.Connect -> {
+                        SettingsNavigationRow(title = "Rooster TV Connect", description = "Choose a TV and control playback", isTablet = isTablet, onClick = { com.nuvio.app.connect.ConnectRuntime.openConnectSheet() })
                     }
                     SettingsCategory.Look -> {
                         SettingsPageRow(
@@ -68,13 +78,6 @@ internal fun LazyListScope.settingsRootContent(
                         )
                     }
                     SettingsCategory.Watch -> {
-                        SettingsPageRow(
-                            page = SettingsPage.ContentDiscovery,
-                            description = Res.string.compose_settings_root_content_discovery_description,
-                            isTablet = isTablet,
-                            onPageClick = onPageClick,
-                        )
-                        SettingsGroupDivider(isTablet = isTablet)
                         SettingsPageRow(
                             page = SettingsPage.Playback,
                             description = Res.string.settings_playback_subtitle,
@@ -105,14 +108,6 @@ internal fun LazyListScope.settingsRootContent(
                             onPageClick = onPageClick,
                         )
                         SettingsGroupDivider(isTablet = isTablet)
-                        SettingsPageRow(
-                            page = SettingsPage.Advanced,
-                            description = Res.string.compose_settings_root_advanced_description,
-                            isTablet = isTablet,
-                            onPageClick = onPageClick,
-                        )
-                        PlatformVpnProfilesRow(isTablet)
-                        SettingsGroupDivider(isTablet = isTablet)
                         val feedback = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
                         SettingsNavigationRow(
                             title = "Suggestions & Bugs",
@@ -125,6 +120,14 @@ internal fun LazyListScope.settingsRootContent(
                         SettingsPageRow(
                             page = SettingsPage.About,
                             description = Res.string.compose_settings_root_about_description,
+                            isTablet = isTablet,
+                            onPageClick = onPageClick,
+                        )
+
+                        SettingsGroupDivider(isTablet = isTablet)
+                        SettingsPageRow(
+                            page = SettingsPage.Advanced,
+                            description = Res.string.compose_settings_root_advanced_description,
                             isTablet = isTablet,
                             onPageClick = onPageClick,
                         )
