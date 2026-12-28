@@ -264,6 +264,7 @@ class ConnectControllerTest {
         api.waitErrorOnce = ConnectApiException("AUTH_REQUIRED", "Sign in or pair again.")
         api.waitCancels = true
         val c = controller(api, scope = backgroundScope)
+        c.updateForeground(true)
         c.openSheet()
         c.pairGuest("1234 5678")
         runCurrent()
