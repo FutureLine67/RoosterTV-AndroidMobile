@@ -166,7 +166,9 @@ internal object StreamSearchSessions {
                     }
                     // Keep working sources and their original expiry; only failed tasks query again.
                     queriedTargets = targets.onlyFailed(failed)
-                    retained = existing.progress.value.completions.filterNot { it.failed() }.map { it.reused() }
+                    retained = existing.progress.value.completions
+                        .filterNot { it.failed() || it.isLoadingGroup() }
+                        .map { it.reused() }
                     retainedAtMs = existing.completedAtMs
                     recovering = true
                 }
@@ -187,6 +189,7 @@ internal object StreamSearchSessions {
                             }
                         }
                         val completions = session.progress.value.completions
+                            .filterNot { it.isLoadingGroup() }
                         if (completions.size == session.totalTasks) {
                             StreamSourceLookupReport.onDemandOnly(completions)?.let { reason ->
                                 StreamSourceLookupReport.record(label, "On Demand only: $reason")
@@ -271,6 +274,9 @@ internal object StreamSearchSessions {
     }
 }
 
+private fun StreamLoadCompletion.isLoadingGroup(): Boolean =
+    this is StreamLoadCompletion.Addon && group.isLoading
+
 private fun StreamLoadCompletion.failed(): Boolean = when (this) {
     is StreamLoadCompletion.Addon -> group.streams.isEmpty() && !group.error.isNullOrBlank()
     is StreamLoadCompletion.PluginScraper -> streams.isEmpty() && !error.isNullOrBlank()
@@ -350,7 +356,10 @@ private fun CoroutineScope.launchStreamSearchTasks(
     }
 
     targets.serverSources.forEach { source ->
-        launch { onCompletion(StreamLoadCompletion.Addon(source.load())) }
+        launch {
+            val result = source.load { group -> onCompletion(StreamLoadCompletion.Addon(group)) }
+            onCompletion(StreamLoadCompletion.Addon(result))
+        }
     }
 
     targets.usenetSource?.let { source ->
