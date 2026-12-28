@@ -98,6 +98,9 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
+import kotlin.math.absoluteValue
+import kotlin.math.roundToInt
+import com.nuvio.app.core.i18n.localizedEpisodeTitle
 
 @Composable
 private fun EpisodeDownloadButton(video: MetaVideo, modifier: Modifier = Modifier) {
@@ -111,10 +114,6 @@ private fun EpisodeDownloadButton(video: MetaVideo, modifier: Modifier = Modifie
         Icon(Icons.Rounded.Download, contentDescription = "Download episode ${video.episode}", tint = Color.White)
     }
 }
-import kotlin.math.absoluteValue
-import kotlin.math.roundToInt
-import com.nuvio.app.core.i18n.localizedEpisodeTitle
-
 private val log = Logger.withTag("SeriesContent")
 
 @Composable
