@@ -52,7 +52,9 @@ jobs:
               --out "$output" "$sign_dir/aligned.apk"
             result=$("$apksigner" verify --print-certs "$output")
             printf '%s\n' "$result"
-            grep -Fxiq "Signer #1 certificate SHA-256 digest: $expected" <<< "$result" || { echo "::error::APK signature does not match the supplied certificate."; exit 1; }
+            local actual
+            actual=$(printf '%s\n' "$result" | sed -nE 's/^.*[Cc]ertificate SHA-256 digest: ([[:xdigit:]]{64})$/\1/p' | tr '[:upper:]' '[:lower:]' | sort -u)
+            [[ "$actual" == "$expected" ]] || { echo "::error::APK signature does not match the supplied certificate."; exit 1; }
           }
           android_jar=$(find "$ANDROID_HOME/platforms" -type f -name android.jar | sort -V | tail -n 1)
           [[ -f "$android_jar" ]]
@@ -133,7 +135,9 @@ jobs:
               --out "$output" "$sign_dir/aligned.apk"
             result=$("$apksigner" verify --print-certs "$output")
             printf '%s\n' "$result"
-            grep -Fxiq "Signer #1 certificate SHA-256 digest: $expected" <<< "$result" || { echo "::error::APK signature does not match the supplied certificate."; exit 1; }
+            local actual
+            actual=$(printf '%s\n' "$result" | sed -nE 's/^.*[Cc]ertificate SHA-256 digest: ([[:xdigit:]]{64})$/\1/p' | tr '[:upper:]' '[:lower:]' | sort -u)
+            [[ "$actual" == "$expected" ]] || { echo "::error::APK signature does not match the supplied certificate."; exit 1; }
           }
           shopt -s nullglob
           apks=(androidApp/build/outputs/apk/*/release/*.apk)
