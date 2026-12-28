@@ -1,5 +1,13 @@
 package com.nuvio.app.features.details.components
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.shape.CircleShape
+import com.nuvio.app.features.details.isReleasedBy
+import com.nuvio.app.features.watchprogress.CurrentDateProvider
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
@@ -90,6 +98,19 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
+
+@Composable
+private fun EpisodeDownloadButton(video: MetaVideo, modifier: Modifier = Modifier) {
+    val download = LocalDetailDownloadAction.current?.onEpisodeClick ?: return
+    if (!video.available || video.season == null || video.episode == null ||
+        !video.isReleasedBy(CurrentDateProvider.todayIsoDate())) return
+    IconButton(
+        onClick = { download(video) },
+        modifier = modifier.background(Color.Black.copy(alpha = 0.66f), CircleShape),
+    ) {
+        Icon(Icons.Rounded.Download, contentDescription = "Download episode ${video.episode}", tint = Color.White)
+    }
+}
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 import com.nuvio.app.core.i18n.localizedEpisodeTitle
@@ -861,6 +882,8 @@ private fun EpisodeHorizontalCard(
                 .padding(metrics.contentPadding),
         )
 
+        EpisodeDownloadButton(video, Modifier.align(Alignment.TopStart).padding(metrics.contentPadding))
+
         EpisodeAvailabilityBadge(
             video = video,
             modifier = Modifier
@@ -1272,6 +1295,7 @@ private fun EpisodeListCard(
                             },
                         ),
                 )
+                EpisodeDownloadButton(video, Modifier.align(Alignment.BottomEnd).padding(8.dp))
             }
 
             Column(

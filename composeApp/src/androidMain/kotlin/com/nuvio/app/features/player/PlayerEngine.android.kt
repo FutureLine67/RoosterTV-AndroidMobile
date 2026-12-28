@@ -1205,6 +1205,7 @@ private fun ExoPlayerSurface(
         }
     }
 
+    val connectReleaseCompleted = remember(exoPlayer) { kotlinx.coroutines.CompletableDeferred<Unit>() }
     DisposableEffect(exoPlayer, lifecycleOwner) {
         val activity = context.findActivity()
         val observer = LifecycleEventObserver { _, event ->
@@ -1233,7 +1234,13 @@ private fun ExoPlayerSurface(
             playerViewRef?.releaseLibassOverlay()
             timeshift.release()
             liveBuffer?.suspend(exoPlayer)
-            exoPlayer.releaseWithAssSupportCompat()
+            try {
+                exoPlayer.releaseWithAssSupportCompat()
+                connectReleaseCompleted.complete(Unit)
+            } catch (error: Throwable) {
+                connectReleaseCompleted.completeExceptionally(error)
+                throw error
+            }
             VodCache.evictCachedSession()
         }
     }
@@ -1270,7 +1277,8 @@ private fun ExoPlayerSurface(
     val latestChapterSourceHeaders = rememberUpdatedState(sanitizedSourceHeaders)
     LaunchedEffect(exoPlayer) {
         onControllerReady(
-            object : PlayerEngineController { // AutoSync only when the media transport supports it.
+            object : PlayerEngineController, PlayerReleaseAcknowledgement { // AutoSync only when the media transport supports it.
+                override suspend fun awaitRelease() = connectReleaseCompleted.await()
                 override val playbackEngine = AndroidPlaybackEngine.ExoPlayer
 
                 private val audioTrackCache = AudioTrackCache()
@@ -2009,14 +2017,13 @@ private fun LibmpvPlayerSurface(
 
     LaunchedEffect(playerViewRef, sourceUrl, sourceAudioUrl, sanitizedSourceHeaders, externalSubtitles) {
         val view = playerViewRef ?: return@LaunchedEffect
-        onControllerReady(
-            autoSyncCoordinator.wrap( // AutoSync hook
-                view.controller(context, nowPlayingController) {
-                    startupErrorReported.set(false)
-                },
-                view::replaceExternalSubtitle,
-            ),
+        val wrapped = autoSyncCoordinator.wrap(
+            view.controller(context, nowPlayingController) { startupErrorReported.set(false) },
+            view::replaceExternalSubtitle,
         )
+        onControllerReady(object : PlayerEngineController by wrapped, PlayerReleaseAcknowledgement {
+            override suspend fun awaitRelease() = view.awaitRelease()
+        })
     }
 
     LaunchedEffect(playerViewRef) {

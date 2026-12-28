@@ -70,6 +70,11 @@ internal class PlayerScreenRuntime(
     val episodeNumber: Int? get() = args.episodeNumber
     val episodeTitle: String? get() = args.episodeTitle
     val episodeThumbnail: String? get() = args.episodeThumbnail
+    val catchupProgramRef: String? get() = args.catchupProgramRef
+    val catchupStartUtcMs: Long? get() = args.catchupStartUtcMs
+    val catchupEndUtcMs: Long? get() = args.catchupEndUtcMs
+    val catchupAddToRecent: Boolean? get() = args.catchupAddToRecent
+    var catchupRecentRecorded: Boolean = false
     val contentType: String? get() = args.contentType
     val videoId: String? get() = args.videoId
     val parentMetaId: String get() = args.parentMetaId
@@ -331,5 +336,6 @@ internal class PlayerScreenRuntime(
     // True while the player surface is out of composition for a Connect handoff: the engine is
     // released and its stream connection is closed, so the TV is the only active player.
     var connectLocalDetached by mutableStateOf(false)
+    var connectReleaseAwaiter: (suspend () -> Unit)? = null
     var connectResumePositionMs by mutableStateOf(0L)
 }

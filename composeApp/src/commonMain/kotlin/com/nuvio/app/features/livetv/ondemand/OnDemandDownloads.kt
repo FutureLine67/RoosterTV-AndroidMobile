@@ -6,6 +6,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.nuvio.app.core.i18n.localizedSeasonEpisodeCode
@@ -16,6 +17,7 @@ import com.nuvio.app.core.ui.DialogSurface
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.downloads.DownloadFolder
 import com.nuvio.app.features.downloads.DownloadsRepository
+import com.nuvio.app.features.downloads.DownloadEnqueueResult
 import com.nuvio.app.features.downloads.PlaylistDownloadSize
 import com.nuvio.app.features.downloads.formatBytes
 import com.nuvio.app.features.downloads.probePlaylistDownloadSize
@@ -61,7 +63,9 @@ internal fun rememberPlaylistDownloadAction(
     screenId: String,
     title: String,
     poster: String?,
+    onEnqueued: () -> Unit = {},
 ): ((itemUid: String, episodeId: String?) -> Unit)? {
+    val latestOnEnqueued by rememberUpdatedState(onEnqueued)
     val profileId = ProfileRepository.activeProfileId
     var pendingUid by rememberSaveable(screenId, profileId) { mutableStateOf<String?>(null) }
     var pendingEpisode by rememberSaveable(screenId, profileId) { mutableStateOf<String?>(null) }
@@ -79,9 +83,9 @@ internal fun rememberPlaylistDownloadAction(
         val uid = pendingUid ?: return@LaunchedEffect
         val folder = picker.folder
         if (confirmed && folder == null) return@LaunchedEffect
-        val message = try {
+        val (message, accepted) = try {
             when (val prepared = preparePlaylistDownload(uid, pendingEpisode, profileId)) {
-                is PlaylistDownloadSelection.Blocked -> getString(prepared.message)
+                is PlaylistDownloadSelection.Blocked -> getString(prepared.message) to false
                 is PlaylistDownloadSelection.Ready -> {
                     if (!confirmed) {
                         selection = prepared
@@ -93,10 +97,11 @@ internal fun rememberPlaylistDownloadAction(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            getString(Res.string.playlist_download_unavailable)
+            getString(Res.string.playlist_download_unavailable) to false
         }
         clearRequest()
         NuvioToastController.show(message)
+        if (accepted) latestOnEnqueued()
     }
     selection?.let { prepared ->
         PlaylistDownloadConfirmation(
@@ -165,7 +170,7 @@ private suspend fun enqueuePlaylistDownload(
     title: String,
     poster: String?,
     profileId: Int,
-): String {
+): Pair<String, Boolean> {
     val item = selection.item
     val episode = selection.episode
     val stream = StreamItem(
@@ -173,10 +178,10 @@ private suspend fun enqueuePlaylistDownload(
         playlistDownloadUid = item.uid, playlistDownloadEpisodeId = episode?.id,
         behaviorHints = StreamBehaviorHints(proxyHeaders = StreamProxyHeaders(request = selection.headers)),
     )
-    if (profileId != ProfileRepository.activeProfileId) return getString(Res.string.playlist_download_unavailable)
+    if (profileId != ProfileRepository.activeProfileId) return getString(Res.string.playlist_download_unavailable) to false
     val identity = if (selection.adult) null else OnDemandPlayback.catalogPlayback(item, episode, null)
-    if (profileId != ProfileRepository.activeProfileId) return getString(Res.string.playlist_download_unavailable)
-    return DownloadsRepository.enqueueFromStream(
+    if (profileId != ProfileRepository.activeProfileId) return getString(Res.string.playlist_download_unavailable) to false
+    val result = DownloadsRepository.enqueueFromStream(
         contentType = item.kind.key, videoId = identity?.videoId ?: OnDemandPlayback.videoId(item, episode),
         parentMetaId = identity?.metaId ?: OnDemandPlayback.metaId(item, null), parentMetaType = item.kind.key,
         title = title, logo = null, poster = poster, background = null,
@@ -184,7 +189,9 @@ private suspend fun enqueuePlaylistDownload(
         episodeThumbnail = episode?.image, stream = stream, folder = folder,
         playlistSource = selection.playlistSource,
         vodCategory = "${item.kind.key}:${item.playlistId}:${item.categoryId}",
-    ).toastMessage()
+    )
+    return result.toastMessage() to (result == DownloadEnqueueResult.Started ||
+        result == DownloadEnqueueResult.Replaced || result == DownloadEnqueueResult.AlreadySaved)
 }
 
 @Composable

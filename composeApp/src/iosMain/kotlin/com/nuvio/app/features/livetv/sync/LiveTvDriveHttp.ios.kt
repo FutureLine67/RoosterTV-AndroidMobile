@@ -12,6 +12,10 @@ internal actual object LiveTvDriveHttp {
 
     actual fun getString(key: String): String? = memory[key] as? String
     actual fun putString(key: String, value: String?) { if (value == null) memory.remove(key) else memory[key] = value }
+    actual fun putStringCommitted(key: String, value: String?): Boolean {
+        putString(key, value)
+        return true
+    }
     actual fun getLong(key: String): Long = memory[key] as? Long ?: 0L
     actual fun putLong(key: String, value: Long) { memory[key] = value }
     actual fun getBoolean(key: String, default: Boolean): Boolean = memory[key] as? Boolean ?: default

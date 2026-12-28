@@ -39,10 +39,55 @@ data class GuestGrantResult(
     val receiverName: String = "",
     val guestLabel: String = "Guest",
     val grantToken: String,
+    val receiptToken: String? = null,
+    val capabilities: ConnectCapabilities? = null,
     val allowedActions: List<String> = emptyList(),
     val issuedAtMs: Long = 0,
     val idleExpiresAtMs: Long = 0,
     val maxExpiresAtMs: Long = 0,
+)
+
+@Serializable
+data class ConnectAnonymousReceipt(
+    val receiptId: Long,
+    val sessionId: String,
+    val itemId: String,
+    val writerGeneration: String,
+    val eventSeq: Long,
+    val content: ConnectContent,
+    val preview: ConnectPreview? = null,
+    val eventKind: String,
+    val observedAtMs: Long,
+    val positionMs: Long,
+    val durationMs: Long? = null,
+    val observedState: String,
+    val watchConfirmed: Boolean = false,
+)
+
+@Serializable
+data class ConnectReceiptPage(
+    val receipts: List<ConnectAnonymousReceipt> = emptyList(),
+    val nextCursor: Long = 0,
+)
+
+@Serializable
+data class ConnectReceiptAckResult(val acknowledged: Int = 0)
+
+@Serializable
+data class ConnectLiveHistoryItem(
+    @SerialName("content_key") val contentKey: String,
+    val kind: String,
+    val content: ConnectContent,
+    @SerialName("position_ms") val positionMs: Long = 0,
+    @SerialName("duration_ms") val durationMs: Long? = null,
+    @SerialName("last_watched_ms") val lastWatchedMs: Long = 0,
+)
+
+@Serializable
+data class ConnectLiveHistoryPage(
+    val profileId: Int,
+    val items: List<ConnectLiveHistoryItem> = emptyList(),
+    val serverTimeMs: Long = 0,
 )
 
 @Serializable
@@ -104,6 +149,7 @@ data class CommitResult(
 data class ConnectPreview(
     val title: String? = null,
     val subtitle: String? = null,
+    val artworkUrl: String? = null,
 )
 
 @Serializable
@@ -121,6 +167,9 @@ data class ConnectTracks(
 )
 
 @Serializable
+data class ConnectAdvanceIntent(val intentId: String, val itemId: String, val nextRef: String, val leaseId: String, val expiresAtMs: Long, val confirmed: Boolean = false)
+
+@Serializable
 data class ConnectCurrentState(
     val sessionId: String? = null,
     val itemId: String? = null,
@@ -133,6 +182,10 @@ data class ConnectCurrentState(
     val preview: ConnectPreview? = null,
     val content: JsonObject? = null,
     val nextOffered: Boolean = false,
+    val naturalEnded: Boolean = false,
+    val autoplaySuspended: Boolean = true,
+    val advanceIntent: ConnectAdvanceIntent? = null,
+    val next: ConnectNext? = null,
     val trackRevision: Int? = null,
     val audioTrackId: String? = null,
     val subtitleTrackId: String? = null,
@@ -211,6 +264,9 @@ data class ConnectContent(
     val stationId: String? = null,
     val region: String? = null,
     val feed: String? = null,
+    val programRef: String? = null,
+    val startUtcMs: Long? = null,
+    val endUtcMs: Long? = null,
 )
 
 @Serializable
@@ -260,6 +316,7 @@ data class ConnectActiveSession(
 data class ConnectLocalPlayback(
     val content: ConnectContent? = null,
     val title: String? = null,
+    val artworkUrl: String? = null,
     val positionMs: Long = 0L,
     val playing: Boolean = false,
     val mediaRef: String? = null,
@@ -323,6 +380,9 @@ data class ConnectUiState(
     val localCutoverPending: Boolean = false,
     val lastCommand: String? = null,
     val controllerBlocked: Boolean = false,
+    val accountLiveHistory: List<ConnectLiveHistoryItem> = emptyList(),
+    val accountLiveHistoryProfileId: Int? = null,
+    val accountLiveHistoryProfileKey: String? = null,
     /** True while connected and every new play on this phone starts on the TV (full handoff). */
     val handoffEnabled: Boolean = false,
 ) {

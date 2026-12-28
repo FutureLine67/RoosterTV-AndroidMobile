@@ -31,6 +31,8 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
     protected val surfaceReady = CompletableDeferred<Unit>()
     protected val released = AtomicBoolean(false)
     private var destroyJob: Job? = null
+    private val releaseCompleted = CompletableDeferred<Unit>()
+    suspend fun awaitRelease() = releaseCompleted.await()
     private var surfaceAttached = false
 
     protected abstract fun initOptions()
@@ -91,7 +93,11 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
         destroyJob = mpvScope.launch {
             try {
                 detachSurface()
-                if (mpvInstance.isInitialized()) runCatching { mpv.close() }.onFailure(::logFailure)
+                if (mpvInstance.isInitialized()) mpv.close()
+                releaseCompleted.complete(Unit)
+            } catch (error: Throwable) {
+                releaseCompleted.completeExceptionally(error)
+                logFailure(error)
             } finally {
                 mpvDispatcher.close()
             }

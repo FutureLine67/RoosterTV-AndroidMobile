@@ -203,6 +203,7 @@ class ConnectControllerTest {
         signedIn: Boolean = true,
         activeProfile: Int = 2,
         events: MutableList<String>? = null,
+        onCutover: (suspend () -> Long?)? = null,
         onCutoverFailed: (suspend () -> Unit)? = null,
         onCutoverCommitted: (() -> Unit)? = null,
         localPlayback: ConnectLocalPlayback = ConnectLocalPlayback(),
@@ -222,7 +223,7 @@ class ConnectControllerTest {
         nowMs = { 1_800_000_000_000L },
         localPlayback = { localPlayback },
         mediaSource = { mediaSource },
-        onCutover = { events?.add("cutover") },
+        onCutover = { events?.add("cutover"); onCutover?.invoke() },
         onCutoverFailed = { events?.add("restore"); onCutoverFailed?.invoke() },
         onCutoverCommitted = { events?.add("committed"); onCutoverCommitted?.invoke() },
         confirmTimeoutMs = confirmTimeoutMs,
@@ -552,6 +553,47 @@ class ConnectControllerTest {
         assertEquals("up", command["action"]?.jsonPrimitive?.content)
         val commandId = command["commandId"]?.jsonPrimitive?.content
         assertTrue(commandId != null && commandId.startsWith("cmd-"))
+    }
+
+    @Test
+    fun handoffCommitsFinalNativePositionAfterRelease() = runTest {
+        val api = FakeConnectApi()
+        val content = ConnectContent(kind = "movie", catalogId = "movie-1", videoId = "movie-1")
+        val c = controller(api,
+            localPlayback = ConnectLocalPlayback(content = content, positionMs = 42000L, playing = true),
+            onCutover = { 69000L })
+        c.selectReceiver(api.directoryResult.receivers.first())
+        assertNotNull(c.sendCurrentStream(ConnectTransferIntent(mode = "handoff", content = content,
+            positionMs = 42000L, playing = true, mediaRef = "movie-ref")))
+        assertEquals("42000", api.prepareBodies.single()["positionMs"]?.jsonPrimitive?.content)
+        assertEquals("69000", api.commitBodies.single()["positionMs"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun stagedItemDoesNotUseAnotherPlayersFinalPosition() = runTest {
+        val api = FakeConnectApi()
+        val content = ConnectContent(kind = "movie", catalogId = "movie-1", videoId = "movie-1")
+        val c = controller(api,
+            localPlayback = ConnectLocalPlayback(content = content, positionMs = 42000L, staged = true),
+            onCutover = { 69000L })
+        c.selectReceiver(api.directoryResult.receivers.first())
+        assertNotNull(c.sendCurrentStream(ConnectTransferIntent(mode = "handoff", content = content,
+            positionMs = 42000L, playing = true, mediaRef = "movie-ref")))
+        assertEquals("42000", api.commitBodies.single()["positionMs"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun releaseFailureNeverCommitsNewPlayback() = runTest {
+        val api = FakeConnectApi()
+        val c = controller(api, onCutover = { error("Native engine has not closed") })
+        c.selectReceiver(api.directoryResult.receivers.first())
+        assertFailsWith<ConnectApiException> {
+            c.sendCurrentStream(ConnectTransferIntent(mode = "handoff",
+                content = ConnectContent(kind = "movie", catalogId = "movie-1", videoId = "movie-1"),
+                positionMs = 42000L, playing = true, mediaRef = "movie-ref"))
+        }
+        assertTrue(api.commitBodies.isEmpty())
+        assertTrue(api.calls.contains("cancel"))
     }
 
     @Test

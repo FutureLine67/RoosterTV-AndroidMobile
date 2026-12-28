@@ -13,6 +13,7 @@ import com.nuvio.app.connect.ConnectTracks
 import com.nuvio.app.connect.ConnectTransferIntent
 import com.nuvio.app.connect.sanitized
 import com.nuvio.app.features.debrid.DirectDebridPlayableResult
+import com.nuvio.app.features.livetv.data.LiveTvPreferences
 import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.player.skip.PlayerNextEpisodeRules
@@ -65,13 +66,25 @@ internal fun PlayerScreenRuntime.connectPublishSignal(): ConnectPublishSignal = 
 )
 
 internal fun PlayerScreenRuntime.connectContent(): ConnectContent {
+    val catchupStart = catchupStartUtcMs
+    val catchupEnd = catchupEndUtcMs
+    val isCatchup = !catchupProgramRef.isNullOrBlank() && catchupStart != null &&
+        catchupEnd != null && catchupStart > 0L && catchupEnd > catchupStart
     val kind = when {
+        isCatchup -> "catchup"
         isLiveTv || contentType == "live" || contentType == "livetv" -> "live"
         activeSeasonNumber != null && activeEpisodeNumber != null -> "episode"
         parentMetaType == "series" -> "episode"
         else -> "movie"
     }
     return when (kind) {
+        "catchup" -> ConnectContent(
+            kind = "catchup",
+            stationId = activeVideoId?.takeIf { it.isNotBlank() } ?: parentMetaId,
+            programRef = catchupProgramRef,
+            startUtcMs = catchupStartUtcMs,
+            endUtcMs = catchupEndUtcMs,
+        ).sanitized()
         "live" -> ConnectContent(
             kind = "live",
             stationId = activeVideoId?.takeIf { it.isNotBlank() } ?: parentMetaId,
@@ -97,9 +110,18 @@ internal fun PlayerScreenRuntime.connectContent(): ConnectContent {
  * The stream address and headers stay in memory and go only to the TV media reference call.
  */
 internal fun PlayerLaunch.toConnectTransferIntent(): ConnectTransferIntent {
+    val isCatchup = !catchupProgramRef.isNullOrBlank() && catchupStartUtcMs != null &&
+        catchupEndUtcMs != null && catchupStartUtcMs > 0L && catchupEndUtcMs > catchupStartUtcMs
     val isLive = contentType.orEmpty() in setOf("live", "livetv")
     val isEpisode = seasonNumber != null && episodeNumber != null
     val content = when {
+        isCatchup -> ConnectContent(
+            kind = "catchup",
+            stationId = videoId?.takeIf { it.isNotBlank() } ?: parentMetaId,
+            programRef = catchupProgramRef,
+            startUtcMs = catchupStartUtcMs,
+            endUtcMs = catchupEndUtcMs,
+        ).sanitized()
         isLive -> ConnectContent(
             kind = "live",
             stationId = videoId?.takeIf { it.isNotBlank() } ?: parentMetaId,
@@ -121,10 +143,14 @@ internal fun PlayerLaunch.toConnectTransferIntent(): ConnectTransferIntent {
     return ConnectTransferIntent(
         mode = "handoff",
         content = content,
-        positionMs = if (isLive) 0L else initialPositionMs.coerceAtLeast(0L),
+        positionMs = if (isLive && !isCatchup) 0L else initialPositionMs.coerceAtLeast(0L),
         // The item has not started on the phone; the TV starts it.
         playing = false,
-        preview = ConnectIds.text(title, 120)?.let { ConnectPreview(title = it) },
+        preview = ConnectPreview(
+            title = ConnectIds.text(title, 120),
+            artworkUrl = ConnectIds.artworkUrl(episodeThumbnail)
+                ?: ConnectIds.artworkUrl(poster) ?: ConnectIds.artworkUrl(logo),
+        ),
         mediaRef = null,
         next = null,
         audioLanguage = null,
@@ -141,7 +167,10 @@ internal data class ConnectNextHandoff(
  * Resolves the next episode and a playable HTTPS stream for an episode handoff. Returns null
  * when there is no next episode, it has not aired, or no connect-compatible stream resolves.
  */
-internal suspend fun PlayerLaunch.resolveConnectNextHandoff(): ConnectNextHandoff? {
+internal suspend fun PlayerLaunch.resolveConnectNextHandoff(): ConnectNextHandoff? =
+    resolveConnectNextHandoff(parentMetaId, parentMetaType, contentType, seasonNumber, episodeNumber) { rankNextEpisodeStreams(it) }
+
+internal suspend fun resolveConnectNextHandoff(parentMetaId: String, parentMetaType: String, contentType: String?, seasonNumber: Int?, episodeNumber: Int?, rankStreams: (List<StreamItem>) -> List<StreamItem> = { it }): ConnectNextHandoff? {
     val season = seasonNumber ?: return null
     val episode = episodeNumber ?: return null
     if (!parentMetaType.equals("series", ignoreCase = true) &&
@@ -170,7 +199,7 @@ internal suspend fun PlayerLaunch.resolveConnectNextHandoff(): ConnectNextHandof
             // for every other addon or plugin to finish its search.
             val source = PlayerStreamsRepository.episodeStreamsState
                 .transformWhile { state ->
-                    val candidates = rankNextEpisodeStreams(
+                    val candidates = rankStreams(
                         state.groups.flatMap { group -> group.streams }
                     )
                     val match = candidates.firstNotNullOfOrNull { candidate ->
@@ -180,7 +209,7 @@ internal suspend fun PlayerLaunch.resolveConnectNextHandoff(): ConnectNextHandof
                         emit(match)
                         false
                     } else {
-                        !state.isAnyLoading
+                        state.isAnyLoading
                     }
                 }
                 .firstOrNull() ?: return@withTimeoutOrNull null
@@ -284,6 +313,11 @@ internal fun PlayerScreenRuntime.connectTracksSnapshot(): ConnectTracks {
 
 internal fun PlayerScreenRuntime.publishConnectPlayback() {
     val content = connectContent()
+    if (!catchupRecentRecorded && content.kind == "catchup" && playbackSnapshot.isPlaying &&
+        !playbackSnapshot.isLoading && !playbackSnapshot.isEnded) {
+        catchupRecentRecorded = true
+        LiveTvPreferences.recordWatched(activeVideoId ?: parentMetaId, addToRecent = catchupAddToRecent == true)
+    }
     // The service accepts only BCP-47-like language tags; raw track values such as a language
     // name or "en_US" would reject the whole prepare request.
     val selectedAudioLanguage = ConnectIds.language(
@@ -294,6 +328,8 @@ internal fun PlayerScreenRuntime.publishConnectPlayback() {
         ConnectLocalPlayback(
             content = content,
             title = liveTitleOr(title),
+            artworkUrl = ConnectIds.artworkUrl(episodeThumbnail)
+                ?: ConnectIds.artworkUrl(poster) ?: ConnectIds.artworkUrl(logo),
             positionMs = playbackSnapshot.positionMs.coerceAtLeast(0L),
             playing = shouldPlay || (playbackSnapshot.isPlaying && !playbackSnapshot.isLoading && !playbackSnapshot.isEnded),
             mediaRef = connectMediaRef(),
@@ -313,9 +349,19 @@ internal fun PlayerScreenRuntime.publishConnectPlayback() {
  * still holds the stream would make the TV go black after it starts. A failed commit reopens
  * the stream at the saved position.
  */
-internal suspend fun PlayerScreenRuntime.releaseForConnectCutover() = withContext(Dispatchers.Main.immediate) {
+internal suspend fun PlayerScreenRuntime.releaseForConnectCutover(): Long? = withContext(Dispatchers.Main.immediate) {
+    if (connectCutoverReleased) {
+        kotlinx.coroutines.withTimeout(10_000L) { connectReleaseAwaiter?.invoke() }
+        return@withContext connectResumePositionMs
+    }
+    val capturedController = playerController ?: error("Wait for the local player to be ready before transferring.")
+    val releaseAcknowledgement = capturedController as? PlayerReleaseAcknowledgement
+    if (releaseAcknowledgement == null) {
+        error("This player cannot confirm that its stream has closed.")
+    }
+    connectReleaseAwaiter = { releaseAcknowledgement.awaitRelease() }
     connectResumeAfterCutover = shouldPlay || playbackSnapshot.isPlaying
-    connectResumePositionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
+    connectResumePositionMs = (capturedController.currentSeekPositionMs() ?: playbackSnapshot.positionMs).coerceAtLeast(0L)
     connectCutoverReleased = true
     cancelNextEpisodeAutoPlay()
     cancelLiveEndReconnect(resetAttempts = true)
@@ -328,11 +374,14 @@ internal suspend fun PlayerScreenRuntime.releaseForConnectCutover() = withContex
     initialLoadCompleted = true
     playbackSnapshot = playbackSnapshot.copy(isPlaying = false, isLoading = false, isEnded = false)
     publishConnectPlayback()
+    kotlinx.coroutines.withTimeout(10_000L) { releaseAcknowledgement.awaitRelease() }
+    connectResumePositionMs
 }
 
 internal suspend fun PlayerScreenRuntime.restoreAfterFailedConnectCutover() = withContext(Dispatchers.Main.immediate) {
     if (!connectCutoverReleased) return@withContext
     connectCutoverReleased = false
+    connectReleaseAwaiter = null
     val resumePositionMs = connectResumePositionMs
     connectResumePositionMs = 0L
     // Live TV has no position to keep; VOD reopens where it stopped.
@@ -347,4 +396,11 @@ internal suspend fun PlayerScreenRuntime.restoreAfterFailedConnectCutover() = wi
     }
     connectResumeAfterCutover = false
     publishConnectPlayback()
+}
+
+internal suspend fun resolveConnectNextMetadata(catalogId: String, season: Int?, episode: Int?): ConnectNext? {
+    if (season == null || episode == null) return null
+    val next = MetaDetailsRepository.fetch("series", catalogId)?.videos?.let { PlayerNextEpisodeRules.resolveNextEpisode(it, season, episode) } ?: return null
+    if (!PlayerNextEpisodeRules.hasEpisodeAired(next.released)) return null
+    return ConnectNext(ref = "next_" + (Random.nextLong() ushr 1).toString(36), content = ConnectContent(kind = "episode", catalogId = catalogId, videoId = next.id, season = next.season, episode = next.episode).sanitized(), preview = ConnectPreview(title = next.title.take(120)))
 }

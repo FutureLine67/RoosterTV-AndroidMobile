@@ -144,6 +144,12 @@ internal fun LazyListScope.advancedSettingsContent(
             }
         }
     }
+    item(key = "backups_advanced") {
+        com.nuvio.app.features.livetv.ui.LiveTvSettingsBody(isTablet, onlyBackups = true)
+    }
+    item(key = "vpn_profiles_advanced") {
+        SettingsGroup(isTablet = isTablet) { PlatformVpnProfilesRow(isTablet) }
+    }
 }
 
 @Composable

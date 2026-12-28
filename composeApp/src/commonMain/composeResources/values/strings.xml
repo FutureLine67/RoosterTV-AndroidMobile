@@ -3450,4 +3450,5 @@
     <string name="livetv_network_location_description">Switch addresses for the same shared folder.</string>
     <string name="livetv_network_location_home">Home</string>
     <string name="livetv_network_location_away">Away</string>
+    <string name="settings_group_connect">Rooster TV Connect</string>
 </resources>

@@ -116,7 +116,18 @@ internal fun DetailsDestination(
         ) {
             null
         } else {
-            DetailDownloadAction(isSeries = isSeries) {
+            DetailDownloadAction(isSeries = isSeries, onEpisodeClick = if (isSeries) { episode ->
+                MetaDetailsRepository.peek(route.type, route.id)?.let { meta ->
+                    val videoId = episode.id.ifBlank {
+                        buildPlaybackVideoId(meta.id, episode.season, episode.episode)
+                    }
+                    onDownloadEpisode(
+                        meta.type, videoId, meta.id, meta.type, meta.name, meta.logo, meta.poster,
+                        meta.background, episode.season, episode.episode, episode.title,
+                        episode.thumbnail, episode.overview, null,
+                    )
+                }
+            } else null) {
                 val meta = MetaDetailsRepository.peek(route.type, route.id)
                 if (isSeries) {
                     navController.navigate(

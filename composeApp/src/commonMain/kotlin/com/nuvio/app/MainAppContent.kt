@@ -232,6 +232,7 @@ import dev.chrisbanes.haze.rememberHazeState
 import com.nuvio.app.features.servers.ServerRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -479,6 +480,20 @@ internal fun MainAppContent(
             onActivate(tab)
         } else {
             selectedTab = tab
+        }
+    }
+
+    LaunchedEffect(navController, ownsAppRuntime) {
+        if (!ownsAppRuntime) return@LaunchedEffect
+        com.nuvio.app.connect.ConnectRuntime.confirmedTransfers.collect { pending ->
+            if (!pending || !com.nuvio.app.connect.ConnectRuntime.consumeConfirmedTransfer()) return@collect
+            activateTab(AppScreenTab.Home)
+            if (navController.currentRoute !is TabsRoute) {
+                navController.navigate(TabsRoute) {
+                    popUpTo<TabsRoute> { inclusive = true }
+                }
+            }
+            com.nuvio.app.connect.ConnectRuntime.controller.showRemote()
         }
     }
 
@@ -756,6 +771,7 @@ internal fun MainAppContent(
                     AppVisibility.Foreground -> {
                         UsenetRepository.onAppForegrounded()
                         NetworkStatusRepository.requestForegroundRefresh()
+                        WatchProgressRepository.retryPendingOfflineProgress()
                         DeviceSessionRegistration.registerIfAuthenticated()
                         MemberAccessRepository.refreshIfStale()
                         if (syncProfileId != null) {
@@ -900,6 +916,24 @@ internal fun MainAppContent(
                             launchSingleTop = true
                         }
                         AppDeepLinkRepository.markConsumed(deepLink)
+                    }
+
+                    is AppDeepLink.ConnectPair -> {
+                        appGateController?.appReady?.first { it }
+                        activateTab(AppScreenTab.Home)
+                        val connect = com.nuvio.app.connect.ConnectRuntime.controller
+                        try {
+                            connect.openSheet()
+                            connect.pairGuestQr(deepLink.qrHandle)
+                            connect.showRemote()
+                            navController.navigate(TabsRoute) {
+                                popUpTo<TabsRoute> { inclusive = true }
+                            }
+                        } catch (error: com.nuvio.app.connect.ConnectApiException) {
+                            NuvioToastController.show(error.message)
+                        } finally {
+                            AppDeepLinkRepository.markConsumed(deepLink)
+                        }
                     }
 
                     null -> Unit

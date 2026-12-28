@@ -70,7 +70,11 @@ import nuvio.composeapp.generated.resources.shuffle_stop
 import org.jetbrains.compose.resources.stringResource
 
 /** Download for the open title (a movie's sources, or a series' episode picker); null hides it. */
-class DetailDownloadAction(val isSeries: Boolean, val onClick: () -> Unit)
+class DetailDownloadAction(
+    val isSeries: Boolean,
+    val onEpisodeClick: ((com.nuvio.app.features.details.MetaVideo) -> Unit)? = null,
+    val onClick: () -> Unit,
+)
 
 val LocalDetailDownloadAction = staticCompositionLocalOf<DetailDownloadAction?> { null }
 
