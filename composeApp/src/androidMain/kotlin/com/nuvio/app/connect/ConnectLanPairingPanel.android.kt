@@ -1,0 +1,175 @@
+package com.nuvio.app.connect
+
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
+
+@Composable
+internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    var visible by remember { mutableStateOf(false) }
+    var payload by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val chooseQr = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { image ->
+        if (image != null) scope.launch {
+            try {
+                val decoded = withContext(Dispatchers.IO) {
+                    val resolver = context.contentResolver
+                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    resolver.openInputStream(image)?.use { BitmapFactory.decodeStream(it, null, options) }
+                    require(options.outWidth > 0 && options.outHeight > 0)
+                    options.inSampleSize = 1
+                    while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 2048) {
+                        options.inSampleSize *= 2
+                    }
+                    options.inJustDecodeBounds = false
+                    val bitmap = requireNotNull(resolver.openInputStream(image)?.use { BitmapFactory.decodeStream(it, null, options) })
+                    try {
+                        val pixels = IntArray(bitmap.width * bitmap.height)
+                        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                        val source = RGBLuminanceSource(bitmap.width, bitmap.height, pixels)
+                        QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source))).text.also { require(it.length <= 1024) }
+                    } finally {
+                        bitmap.recycle()
+                    }
+                }
+                payload = decoded
+                status = null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                status = "No readable pairing QR was found in that photo."
+            }
+        }
+    }
+    TextButton(onClick = { visible = !visible; payload = "" }) { Text("Local pairing preview") }
+    if (!visible) return
+    TextButton(enabled = !busy, onClick = { chooseQr.launch("image/*") }) { Text("Read pairing QR from photo") }
+    OutlinedTextField(
+        value = payload,
+        onValueChange = { if (it.length <= 1024) payload = it },
+        label = { Text("TV pairing QR contents") },
+        visualTransformation = PasswordVisualTransformation()
+    )
+    TextButton(enabled = payload.isNotBlank() && !busy, onClick = {
+        val qr = payload
+        payload = ""
+        busy = true
+        scope.launch {
+            try {
+                val network = localConnectNetwork(context.getSystemService(ConnectivityManager::class.java))
+                val receiver = pairLanConnectReceiver(network, qr)
+                withContext(Dispatchers.IO) { LanConnectSavedPairing(context).save(receiver) }
+                status = "TV paired on your local network."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                status = "Pairing failed. Check Wi-Fi and scan a fresh TV pairing QR."
+            } finally {
+                busy = false
+            }
+        }
+    }) { Text("Pair TV") }
+    fun checkTv(togglePlayback: Boolean) {
+        busy = true
+        scope.launch {
+            try {
+                val receiver = withContext(Dispatchers.IO) { LanConnectSavedPairing(context).load() }
+                if (receiver == null) {
+                    status = "Pair a TV first."
+                } else {
+                    val network = localConnectNetwork(context.getSystemService(ConnectivityManager::class.java))
+                    status = reconnectLanReceiver(
+                        context.getSystemService(android.net.nsd.NsdManager::class.java), network, receiver
+                    ).use { client ->
+                        withContext(Dispatchers.IO) {
+                            val current = client.command("state", JSONObject()).optJSONObject("current")
+                            if (current == null) {
+                                "TV connected. No local playback is active."
+                            } else if (togglePlayback) {
+                                val paused = when (current.getString("state")) {
+                                    "playing" -> true
+                                    "paused" -> false
+                                    else -> return@withContext "Playback is not ready to pause or resume."
+                                }
+                                val reply = client.command("setPaused", JSONObject()
+                                    .put("sessionId", current.getString("sessionId"))
+                                    .put("itemId", current.getString("itemId"))
+                                    .put("paused", paused))
+                                if (reply.optString("status") == "applied") {
+                                    if (paused) "Pause sent to the TV." else "Resume sent to the TV."
+                                } else {
+                                    "The TV declined the playback command."
+                                }
+                            } else {
+                                "TV playback is ${current.getString("state")}."
+                            }
+                        }
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                status = "The paired TV is unavailable on this network."
+            } finally {
+                busy = false
+            }
+        }
+    }
+    TextButton(enabled = !busy, onClick = { checkTv(false) }) { Text("Check paired TV") }
+    TextButton(enabled = !busy, onClick = { checkTv(true) }) { Text("Play or pause TV") }
+    TextButton(enabled = !busy, onClick = {
+        busy = true
+        scope.launch {
+            try {
+                val receiver = withContext(Dispatchers.IO) { LanConnectSavedPairing(context).load() }
+                val network = localConnectNetwork(context.getSystemService(ConnectivityManager::class.java))
+                if (receiver == null) {
+                    status = "Pair a TV first."
+                } else {
+                    controller.handoffCurrentStreamLocally { intent, source ->
+                        handoffToLanReceiver(
+                            context.getSystemService(android.net.nsd.NsdManager::class.java),
+                            receiver, network, intent, source
+                        )
+                    }
+                    status = "The TV confirmed playback."
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                status = "The TV could not confirm this local handoff."
+            } finally {
+                busy = false
+            }
+        }
+    }) { Text("Send current stream locally") }
+    status?.let { Text(it) }
+}
+
+private fun localConnectNetwork(manager: ConnectivityManager): android.net.Network {
+    val network = requireNotNull(manager.activeNetwork)
+    val capabilities = requireNotNull(manager.getNetworkCapabilities(network))
+    require(capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+        capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+    return network
+}

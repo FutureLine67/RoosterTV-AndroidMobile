@@ -264,6 +264,7 @@ fun ConnectOverlayHost(modifier: Modifier = Modifier, showButton: Boolean = true
                             controller.stopObserving()
                         }) { Text("Close") }
                     }
+                    ConnectLanPairingPanel(controller)
                     if (ui.busy) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(modifier = Modifier.width(20.dp).height(20.dp))
