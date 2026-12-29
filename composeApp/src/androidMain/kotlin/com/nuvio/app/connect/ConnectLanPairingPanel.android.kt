@@ -29,6 +29,7 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
     val scope = rememberCoroutineScope()
     var visible by remember { mutableStateOf(false) }
     var payload by remember { mutableStateOf("") }
+    var localAddress by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val autoplayArmed by LanConnectAutoplay.armed.collectAsState()
@@ -114,6 +115,36 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
             }
         }
     }) { Text("Pair TV") }
+    OutlinedTextField(
+        value = localAddress,
+        onValueChange = { if (it.length <= 21) localAddress = it },
+        label = { Text("TV local IP or IP:port") }
+    )
+    TextButton(enabled = localAddress.isNotBlank() && !busy, onClick = {
+        val address = localAddress
+        busy = true
+        scope.launch {
+            try {
+                val saved = LanConnectSavedPairing(context)
+                val receiver = withContext(Dispatchers.IO) { saved.load() }
+                if (receiver == null) {
+                    status = "Pair a TV first."
+                } else {
+                    val network = localConnectNetwork(context.getSystemService(ConnectivityManager::class.java))
+                    val verified = receiver.verifyEndpoint(network, address)
+                    withContext(Dispatchers.IO) { saved.save(verified) }
+                    localAddress = ""
+                    status = "Reconnected to the paired TV."
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                status = "Could not verify the paired TV at that address."
+            } finally {
+                busy = false
+            }
+        }
+    }) { Text("Reconnect by local address") }
     fun checkTv(seekOffsetMs: Long = 0, togglePlayback: Boolean = false, stopPlayback: Boolean = false) {
         busy = true
         scope.launch {
