@@ -89,7 +89,7 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
             }
         }
     }) { Text("Pair TV") }
-    fun checkTv(togglePlayback: Boolean) {
+    fun checkTv(seekOffsetMs: Long = 0, togglePlayback: Boolean = false) {
         busy = true
         scope.launch {
             try {
@@ -105,6 +105,21 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
                             val current = client.command("state", JSONObject()).optJSONObject("current")
                             if (current == null) {
                                 "TV connected. No local playback is active."
+                            } else if (seekOffsetMs != 0L) {
+                                val position = current.optLong("positionMs", -1L)
+                                val duration = current.optLong("durationMs", -1L)
+                                if (current.optBoolean("live") || position !in 0L..duration) {
+                                    return@withContext "This playback cannot be skipped."
+                                }
+                                val reply = client.command("seekTo", JSONObject()
+                                    .put("sessionId", current.getString("sessionId"))
+                                    .put("itemId", current.getString("itemId"))
+                                    .put("positionMs", position + seekOffsetMs.coerceIn(-position, duration - position)))
+                                if (reply.optString("status") == "applied") {
+                                    "Seek sent to the TV."
+                                } else {
+                                    "The TV declined the seek command."
+                                }
                             } else if (togglePlayback) {
                                 val paused = when (current.getString("state")) {
                                     "playing" -> true
@@ -135,8 +150,10 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
             }
         }
     }
-    TextButton(enabled = !busy, onClick = { checkTv(false) }) { Text("Check paired TV") }
-    TextButton(enabled = !busy, onClick = { checkTv(true) }) { Text("Play or pause TV") }
+    TextButton(enabled = !busy, onClick = { checkTv() }) { Text("Check paired TV") }
+    TextButton(enabled = !busy, onClick = { checkTv(togglePlayback = true) }) { Text("Play or pause TV") }
+    TextButton(enabled = !busy, onClick = { checkTv(seekOffsetMs = -10_000L) }) { Text("Back 10 seconds") }
+    TextButton(enabled = !busy, onClick = { checkTv(seekOffsetMs = 10_000L) }) { Text("Forward 10 seconds") }
     TextButton(enabled = !busy, onClick = {
         busy = true
         scope.launch {
