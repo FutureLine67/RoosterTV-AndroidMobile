@@ -114,7 +114,7 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
             }
         }
     }) { Text("Pair TV") }
-    fun checkTv(seekOffsetMs: Long = 0, togglePlayback: Boolean = false) {
+    fun checkTv(seekOffsetMs: Long = 0, togglePlayback: Boolean = false, stopPlayback: Boolean = false) {
         busy = true
         scope.launch {
             try {
@@ -128,6 +128,15 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
                             val current = client.command("state", JSONObject()).optJSONObject("current")
                             return if (current == null) {
                                 "TV connected. No local playback is active."
+                            } else if (stopPlayback) {
+                                val reply = client.command("stop", JSONObject()
+                                    .put("sessionId", current.getString("sessionId"))
+                                    .put("itemId", current.getString("itemId")))
+                                if (reply.optString("status") == "applied") {
+                                    "Stop sent to the TV."
+                                } else {
+                                    "The TV declined the stop command."
+                                }
                             } else if (seekOffsetMs != 0L) {
                                 val position = current.optLong("positionMs", -1L)
                                 val duration = current.optLong("durationMs", -1L)
@@ -180,6 +189,7 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
     TextButton(enabled = !busy, onClick = { checkTv(togglePlayback = true) }) { Text("Play or pause TV") }
     TextButton(enabled = !busy, onClick = { checkTv(seekOffsetMs = -10_000L) }) { Text("Back 10 seconds") }
     TextButton(enabled = !busy, onClick = { checkTv(seekOffsetMs = 10_000L) }) { Text("Forward 10 seconds") }
+    TextButton(enabled = !busy, onClick = { checkTv(stopPlayback = true) }) { Text("Stop TV playback") }
     fun sendStream(autoplay: Boolean) {
         busy = true
         scope.launch {
