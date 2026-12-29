@@ -29,6 +29,7 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
     var payload by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    val autoplayArmed by LanConnectAutoplay.armed.collectAsState()
     val chooseQr = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { image ->
         if (image != null) scope.launch {
             try {
@@ -77,6 +78,7 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
         scope.launch {
             try {
                 val network = localConnectNetwork(context.getSystemService(ConnectivityManager::class.java))
+                LanConnectAutoplay.stop()
                 val receiver = pairLanConnectReceiver(network, qr)
                 withContext(Dispatchers.IO) { LanConnectSavedPairing(context).save(receiver) }
                 status = "TV paired on your local network."
@@ -99,17 +101,15 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
                 } else {
                     val network = localConnectNetwork(context.getSystemService(ConnectivityManager::class.java))
                     status = withContext(Dispatchers.IO) {
-                        reconnectLanReceiver(
-                            context.getSystemService(android.net.nsd.NsdManager::class.java), network, receiver
-                        ).use { client ->
+                        fun check(client: LanConnectClient): String {
                             val current = client.command("state", JSONObject()).optJSONObject("current")
-                            if (current == null) {
+                            return if (current == null) {
                                 "TV connected. No local playback is active."
                             } else if (seekOffsetMs != 0L) {
                                 val position = current.optLong("positionMs", -1L)
                                 val duration = current.optLong("durationMs", -1L)
                                 if (current.optBoolean("live") || position !in 0L..duration) {
-                                    return@use "This playback cannot be skipped."
+                                    return "This playback cannot be skipped."
                                 }
                                 val reply = client.command("seekTo", JSONObject()
                                     .put("sessionId", current.getString("sessionId"))
@@ -124,7 +124,7 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
                                 val paused = when (current.getString("state")) {
                                     "playing" -> true
                                     "paused" -> false
-                                    else -> return@use "Playback is not ready to pause or resume."
+                                    else -> return "Playback is not ready to pause or resume."
                                 }
                                 val reply = client.command("setPaused", JSONObject()
                                     .put("sessionId", current.getString("sessionId"))
@@ -139,6 +139,9 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
                                 "TV playback is ${current.getString("state")}."
                             }
                         }
+                        LanConnectAutoplay.withActiveClient(::check) ?: reconnectLanReceiver(
+                            context.getSystemService(android.net.nsd.NsdManager::class.java), network, receiver
+                        ).use(::check)
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -154,7 +157,7 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
     TextButton(enabled = !busy, onClick = { checkTv(togglePlayback = true) }) { Text("Play or pause TV") }
     TextButton(enabled = !busy, onClick = { checkTv(seekOffsetMs = -10_000L) }) { Text("Back 10 seconds") }
     TextButton(enabled = !busy, onClick = { checkTv(seekOffsetMs = 10_000L) }) { Text("Forward 10 seconds") }
-    TextButton(enabled = !busy, onClick = {
+    fun sendStream(autoplay: Boolean) {
         busy = true
         scope.launch {
             try {
@@ -163,13 +166,18 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
                 if (receiver == null) {
                     status = "Pair a TV first."
                 } else {
+                    var armed = false
                     controller.handoffCurrentStreamLocally { intent, source ->
-                        handoffToLanReceiver(
+                        armed = handoffToLanReceiver(
                             context.getSystemService(android.net.nsd.NsdManager::class.java),
-                            receiver, network, intent, source
+                            receiver, network, intent, source, autoplay
                         )
                     }
-                    status = "The TV confirmed playback."
+                    status = when {
+                        armed -> "The TV confirmed playback and autoplay."
+                        autoplay -> "The TV confirmed playback. Autoplay is unavailable for this handoff."
+                        else -> "The TV confirmed playback."
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -179,7 +187,14 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
                 busy = false
             }
         }
-    }) { Text("Send current stream locally") }
+    }
+    TextButton(enabled = !busy, onClick = { sendStream(false) }) { Text("Send current stream locally") }
+    TextButton(enabled = !busy, onClick = { sendStream(true) }) { Text("Send episode with autoplay") }
+    if (autoplayArmed) {
+        TextButton(enabled = !busy, onClick = { scope.launch { LanConnectAutoplay.stop() } }) {
+            Text("Cancel TV autoplay")
+        }
+    }
     status?.let { Text(it) }
 }
 

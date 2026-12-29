@@ -2,6 +2,7 @@ package com.nuvio.app.connect
 
 import android.net.Network
 import android.net.nsd.NsdManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -13,8 +14,10 @@ internal suspend fun handoffToLanReceiver(
     receiver: LanConnectPairedReceiver,
     network: Network,
     intent: ConnectTransferIntent,
-    source: ConnectMediaSource
-) = withContext(Dispatchers.IO) {
+    source: ConnectMediaSource,
+    autoplay: Boolean
+): Boolean = withContext(Dispatchers.IO) {
+    LanConnectAutoplay.stop()
     require(source.headers.isEmpty()) { "This source requires headers the local receiver does not yet support." }
     val content = intent.content
     val contentType = when (content.kind) {
@@ -23,7 +26,8 @@ internal suspend fun handoffToLanReceiver(
         "live" -> "live"
         else -> throw IOException("This item cannot be handed off locally yet.")
     }
-    reconnectLanReceiver(discovery, network, receiver).use { client ->
+    val client = reconnectLanReceiver(discovery, network, receiver)
+    try {
         val response = client.command("openItem", JSONObject()
                 .put("title", intent.preview?.title ?: "RoosterTV")
                 .put("contentType", contentType)
@@ -40,10 +44,23 @@ internal suspend fun handoffToLanReceiver(
             delay(250)
             val current = client.command("state", JSONObject()).optJSONObject("current")
             if (current?.optString("sessionId") == sessionId && current.optString("itemId") == itemId) {
-                if (current.optBoolean("firstFrame")) return@withContext
+                if (current.optBoolean("firstFrame")) {
+                    if (!autoplay || contentType != "series") return@withContext false
+                    val armed = try {
+                        client.command("armNext", JSONObject().put("sessionId", sessionId).put("itemId", itemId))
+                            .optString("status") == "applied"
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        false
+                    }
+                    return@withContext armed && LanConnectAutoplay.keep(client)
+                }
                 if (current.optString("state") == "error") throw IOException("The TV could not play the source.")
             }
         }
         throw IOException("The TV did not confirm playback.")
+    } finally {
+        if (!LanConnectAutoplay.owns(client)) runCatching { client.close() }
     }
 }
