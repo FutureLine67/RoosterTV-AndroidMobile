@@ -2,7 +2,9 @@ package com.nuvio.app.connect
 
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.OutlinedTextField
@@ -30,6 +32,20 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val autoplayArmed by LanConnectAutoplay.armed.collectAsState()
+    val takeQrPhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        if (bitmap != null) scope.launch {
+            try {
+                payload = withContext(Dispatchers.Default) { decodePairingQr(bitmap) }
+                status = null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                status = "No readable pairing QR was found. Fill the camera frame with the TV code and try again."
+            } finally {
+                bitmap.recycle()
+            }
+        }
+    }
     val chooseQr = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { image ->
         if (image != null) scope.launch {
             try {
@@ -45,10 +61,7 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
                     options.inJustDecodeBounds = false
                     val bitmap = requireNotNull(resolver.openInputStream(image)?.use { BitmapFactory.decodeStream(it, null, options) })
                     try {
-                        val pixels = IntArray(bitmap.width * bitmap.height)
-                        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-                        val source = RGBLuminanceSource(bitmap.width, bitmap.height, pixels)
-                        QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source))).text.also { require(it.length <= 1024) }
+                        decodePairingQr(bitmap)
                     } finally {
                         bitmap.recycle()
                     }
@@ -62,9 +75,19 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
             }
         }
     }
-    TextButton(onClick = { visible = !visible; payload = "" }) { Text("Local pairing preview") }
-    if (!visible) return
-    TextButton(enabled = !busy, onClick = { chooseQr.launch("image/*") }) { Text("Read pairing QR from photo") }
+    if (!ConnectConfig.LAN_ONLY) {
+        TextButton(onClick = { visible = !visible; payload = "" }) { Text("Local pairing preview") }
+        if (!visible) return
+    }
+    Text("Connect your phone and TV to the same Wi-Fi, then open the pairing QR on your TV.")
+    TextButton(enabled = !busy, onClick = {
+        try {
+            takeQrPhoto.launch(null)
+        } catch (_: ActivityNotFoundException) {
+            status = "No camera app is available. Choose a photo of the TV pairing QR."
+        }
+    }) { Text("Scan TV pairing QR") }
+    TextButton(enabled = !busy, onClick = { chooseQr.launch("image/*") }) { Text("Choose QR photo") }
     OutlinedTextField(
         value = payload,
         onValueChange = { if (it.length <= 1024) payload = it },
@@ -196,6 +219,15 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
         }
     }
     status?.let { Text(it) }
+}
+
+private fun decodePairingQr(bitmap: Bitmap): String {
+    val pixels = IntArray(bitmap.width * bitmap.height)
+    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+    val source = RGBLuminanceSource(bitmap.width, bitmap.height, pixels)
+    return QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source))).text.also {
+        require(it.length <= 1024)
+    }
 }
 
 private fun localConnectNetwork(manager: ConnectivityManager): android.net.Network {
