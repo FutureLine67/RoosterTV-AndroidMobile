@@ -98,10 +98,10 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
                     status = "Pair a TV first."
                 } else {
                     val network = localConnectNetwork(context.getSystemService(ConnectivityManager::class.java))
-                    status = reconnectLanReceiver(
-                        context.getSystemService(android.net.nsd.NsdManager::class.java), network, receiver
-                    ).use { client ->
-                        withContext(Dispatchers.IO) {
+                    status = withContext(Dispatchers.IO) {
+                        reconnectLanReceiver(
+                            context.getSystemService(android.net.nsd.NsdManager::class.java), network, receiver
+                        ).use { client ->
                             val current = client.command("state", JSONObject()).optJSONObject("current")
                             if (current == null) {
                                 "TV connected. No local playback is active."
@@ -109,7 +109,7 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
                                 val position = current.optLong("positionMs", -1L)
                                 val duration = current.optLong("durationMs", -1L)
                                 if (current.optBoolean("live") || position !in 0L..duration) {
-                                    return@withContext "This playback cannot be skipped."
+                                    return@use "This playback cannot be skipped."
                                 }
                                 val reply = client.command("seekTo", JSONObject()
                                     .put("sessionId", current.getString("sessionId"))
@@ -124,7 +124,7 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
                                 val paused = when (current.getString("state")) {
                                     "playing" -> true
                                     "paused" -> false
-                                    else -> return@withContext "Playback is not ready to pause or resume."
+                                    else -> return@use "Playback is not ready to pause or resume."
                                 }
                                 val reply = client.command("setPaused", JSONObject()
                                     .put("sessionId", current.getString("sessionId"))
