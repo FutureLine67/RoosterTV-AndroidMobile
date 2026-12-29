@@ -265,6 +265,7 @@ fun ConnectOverlayHost(modifier: Modifier = Modifier, showButton: Boolean = true
                         }) { Text("Close") }
                     }
                     ConnectLanPairingPanel(controller)
+                    if (ConnectConfig.LAN_ONLY) return@Column
                     if (ui.busy) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(modifier = Modifier.width(20.dp).height(20.dp))
