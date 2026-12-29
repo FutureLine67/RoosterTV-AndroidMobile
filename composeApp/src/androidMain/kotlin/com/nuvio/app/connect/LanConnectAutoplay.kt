@@ -19,7 +19,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.IOException
 
 /** Keeps an explicitly armed handoff connected while the phone app is in the foreground. */
 internal object LanConnectAutoplay : DefaultLifecycleObserver {
@@ -36,7 +35,7 @@ internal object LanConnectAutoplay : DefaultLifecycleObserver {
         heartbeat?.cancelAndJoin()
     }
 
-    suspend fun keep(client: LanConnectClient): Boolean = withContext(Dispatchers.Main.immediate) {
+    suspend fun keep(client: LanConnectClient, sessionId: String): Boolean = withContext(Dispatchers.Main.immediate) {
         val lifecycle = ProcessLifecycleOwner.get().lifecycle
         if (heartbeat != null || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@withContext false
         lifecycle.addObserver(this@LanConnectAutoplay)
@@ -47,7 +46,8 @@ internal object LanConnectAutoplay : DefaultLifecycleObserver {
                 withContext(Dispatchers.IO) {
                     while (true) {
                         delay(5_000)
-                        io.withLock { client.command("ping", JSONObject()) }
+                        val state = io.withLock { client.command("state", JSONObject()).optJSONObject("current") }
+                        if (state?.optString("sessionId") != sessionId || state.optString("state") == "error") break
                     }
                 }
             } catch (cancelled: CancellationException) {

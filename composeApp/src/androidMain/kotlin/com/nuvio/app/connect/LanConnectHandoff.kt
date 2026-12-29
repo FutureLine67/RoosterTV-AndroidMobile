@@ -54,7 +54,7 @@ internal suspend fun handoffToLanReceiver(
                     } catch (_: Exception) {
                         false
                     }
-                    return@withContext armed && LanConnectAutoplay.keep(client)
+                    return@withContext armed && LanConnectAutoplay.keep(client, sessionId)
                 }
                 if (current.optString("state") == "error") throw IOException("The TV could not play the source.")
             }
