@@ -11,6 +11,11 @@ on:
         type: choice
         options: [full, playstore]
         default: full
+      minify:
+        description: Minify the release APK
+        type: choice
+        options: ['true', 'false']
+        default: 'true'
 
 permissions:
   contents: read
@@ -85,6 +90,7 @@ jobs:
         env:
           BACKEND_KEY: ${{ vars.NUVIO_BACKEND_KEY }}
           FLAVOR: ${{ inputs.flavor || 'full' }}
+          MINIFY: ${{ inputs.minify || 'true' }}
         run: |
           set -euo pipefail
           if [[ ! -x "$ANDROID_HOME/cmake/3.22.1/bin/cmake" ]]; then
@@ -103,7 +109,7 @@ jobs:
           # The shared Compose sources need more heap than the Gradle coordinator.
           sed -i -E 's/^org\.gradle\.jvmargs=.*/org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8/; s/^kotlin\.daemon\.jvmargs=.*/kotlin.daemon.jvmargs=-Xmx5g/' gradle.properties
           case "$FLAVOR" in full) task=assembleFullRelease ;; playstore) task=assemblePlaystoreRelease ;; *) exit 1 ;; esac
-          ./gradlew ":androidApp:$task" -PunsignedForLocalSigning=true --no-daemon --no-parallel --max-workers=1
+          ./gradlew ":androidApp:$task" -PunsignedForLocalSigning=true "-PreleaseMinifyEnabled=$MINIFY" --no-daemon --no-parallel --max-workers=1
       - name: Sign and verify release APKs
         env:
           ROOSTERTV_KEYSTORE_BASE64: ${{ secrets.ROOSTERTV_KEYSTORE_BASE64 }}
