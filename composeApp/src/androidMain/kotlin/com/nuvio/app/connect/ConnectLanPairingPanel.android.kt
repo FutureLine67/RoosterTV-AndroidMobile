@@ -1,5 +1,14 @@
 package com.nuvio.app.connect
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.content.ActivityNotFoundException
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.compose.material3.Text
@@ -129,6 +138,7 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
             }
         },
         onDismissGuestCode = { selectedGuest = null },
+        guestCodeActions = { onCode -> GuestPairingQrActions(enabled = !busy, onCode = onCode) },
     )
     if (!remoteOpen) {
         status?.let { Text(it) }
@@ -283,4 +293,72 @@ private fun localConnectNetwork(manager: ConnectivityManager): android.net.Netwo
     require(capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
         capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
     return network
+}
+
+@Composable
+private fun GuestPairingQrActions(enabled: Boolean, onCode: (String) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var error by remember { mutableStateOf<String?>(null) }
+    val takeQrPhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        if (bitmap != null) scope.launch {
+            try {
+                onCode(withContext(Dispatchers.Default) { decodePairingQr(bitmap) })
+                error = null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                error = "No readable pairing QR was found. Fill the camera frame with the TV code and try again."
+            } finally {
+                bitmap.recycle()
+            }
+        }
+    }
+    val chooseQr = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { image ->
+        if (image != null) scope.launch {
+            try {
+                val decoded = withContext(Dispatchers.IO) {
+                    val resolver = context.contentResolver
+                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    resolver.openInputStream(image)?.use { BitmapFactory.decodeStream(it, null, options) }
+                    require(options.outWidth > 0 && options.outHeight > 0)
+                    options.inSampleSize = 1
+                    while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 2048) {
+                        options.inSampleSize *= 2
+                    }
+                    options.inJustDecodeBounds = false
+                    val bitmap = requireNotNull(resolver.openInputStream(image)?.use { BitmapFactory.decodeStream(it, null, options) })
+                    try {
+                        decodePairingQr(bitmap)
+                    } finally {
+                        bitmap.recycle()
+                    }
+                }
+                onCode(decoded)
+                error = null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                error = "No readable pairing QR was found in that photo."
+            }
+        }
+    }
+    TextButton(enabled = enabled, onClick = {
+        try {
+            takeQrPhoto.launch(null)
+        } catch (_: ActivityNotFoundException) {
+            error = "No camera app is available. Choose a photo of the TV pairing QR."
+        }
+    }) { Text("Scan TV pairing QR") }
+    TextButton(enabled = enabled, onClick = { chooseQr.launch("image/*") }) { Text("Choose QR photo") }
+    error?.let { Text(it) }
+}
+
+private fun decodePairingQr(bitmap: Bitmap): String {
+    val pixels = IntArray(bitmap.width * bitmap.height)
+    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+    val source = RGBLuminanceSource(bitmap.width, bitmap.height, pixels)
+    return QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source))).text.also {
+        require(it.length <= 1024)
+    }
 }
