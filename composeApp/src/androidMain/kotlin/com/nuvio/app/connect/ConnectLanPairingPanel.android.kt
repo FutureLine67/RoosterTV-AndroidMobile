@@ -52,7 +52,7 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
     suspend fun connectAccount(device: LanConnectNearbyDevice) {
         val pin = checkNotNull(device.pin)
         val receiver = LanConnectPairedReceiver(device.endpoint, pin, "", "", accountDevice = device)
-        receiver.connect(localConnectNetwork(connectivity)).close()
+        withContext(Dispatchers.IO) { receiver.connect(localConnectNetwork(connectivity)).close() }
         LanConnectRokuSession.replace(null)
         selectedAccount = receiver
         connectedName = device.name
@@ -76,7 +76,7 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
                         val device = saved?.let { paired -> devices.firstOrNull { it.endpoint == paired.endpoint &&
                             (it.pin == null || it.pin == paired.publicKeyPin) } }
                         if (saved != null && device != null) {
-                            saved.connect(network).close()
+                            withContext(Dispatchers.IO) { saved.connect(network).close() }
                             connectedName = device.name
                         }
                     }

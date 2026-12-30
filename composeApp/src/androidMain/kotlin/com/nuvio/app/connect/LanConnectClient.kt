@@ -3,6 +3,7 @@ package com.nuvio.app.connect
 import android.net.Network
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.Closeable
 import java.io.DataInputStream
@@ -27,7 +28,7 @@ internal class LanConnectPairedReceiver(
         val port = if (parts.size == 2) parts[1].toInt() else endpoint.port
         require(port in 1..65535)
         val candidate = InetSocketAddress(lanConnectIPv4(parts[0]), port)
-        connect(network, candidate).close()
+        withContext(Dispatchers.IO) { connect(network, candidate).close() }
         return LanConnectPairedReceiver(candidate, publicKeyPin, controllerId, token)
     }
 
