@@ -617,6 +617,8 @@ kotlin {
                 implementation(libs.androidx.appcompat)
                 implementation(libs.androidx.activity.compose)
                 implementation("com.google.zxing:core:3.5.3")
+                implementation("org.nanohttpd:nanohttpd:2.3.1")
+                implementation("org.bouncycastle:bcpkix-jdk18on:1.79")
                 implementation(libs.androidx.core.splashscreen)
                 implementation(libs.androidx.work.runtime)
                 implementation(libs.coil.gif)

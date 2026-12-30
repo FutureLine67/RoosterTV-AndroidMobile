@@ -21,6 +21,7 @@ internal data class LanConnectNearbyDevice(
     val name: String,
     val endpoint: InetSocketAddress,
     val pin: String?,
+    val transport: String? = null,
 )
 
 internal suspend fun discoverLanConnectReceivers(manager: NsdManager): List<LanConnectNearbyDevice> {
@@ -51,7 +52,8 @@ internal suspend fun reconnectLanReceiver(
     withTimeoutOrNull(8_000) {
         val tried = mutableSetOf(receiver.endpoint)
         lanAdvertisements(manager).firstOrNull { service ->
-            val endpoint = withTimeoutOrNull(2_000) { resolveLanAdvertisement(manager, service) }?.endpoint
+            val endpoint = withTimeoutOrNull(2_000) { resolveLanAdvertisement(manager, service) }
+                ?.takeUnless { it.transport == "roku-https-poll" }?.endpoint
             if (endpoint == null || !tried.add(endpoint)) return@firstOrNull false
             try {
                 connection = receiver.connect(network, endpoint)
@@ -91,7 +93,8 @@ private suspend fun resolveLanAdvertisement(manager: NsdManager, service: NsdSer
                     info.port in 1..65535 && version == "1") {
                     val endpoint = InetSocketAddress(host, info.port)
                     LanConnectNearbyDevice("${host.hostAddress}:${info.port}", info.serviceName, endpoint,
-                        info.attributes["pin"]?.decodeToString())
+                        info.attributes["pin"]?.decodeToString(),
+                        info.attributes["transport"]?.decodeToString())
                 } else null)
             }
         }

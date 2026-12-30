@@ -17,6 +17,17 @@ internal suspend fun handoffToLanReceiver(
     source: ConnectMediaSource,
     autoplay: Boolean
 ): Boolean = withContext(Dispatchers.IO) {
+    reconnectLanReceiver(discovery, network, receiver).use { client ->
+        handoffToLanRemote(intent, source, autoplay, client::command)
+    }
+}
+
+internal suspend fun handoffToLanRemote(
+    intent: ConnectTransferIntent,
+    source: ConnectMediaSource,
+    autoplay: Boolean,
+    command: suspend (String, JSONObject) -> JSONObject,
+): Boolean {
     LanConnectAutoplay.clear()
     require(source.headers.isEmpty()) { "This source requires headers the local receiver does not yet support." }
     val content = intent.content
@@ -26,42 +37,37 @@ internal suspend fun handoffToLanReceiver(
         "live" -> "live"
         else -> throw IOException("This item cannot be handed off locally yet.")
     }
-    val client = reconnectLanReceiver(discovery, network, receiver)
-    try {
-        val response = client.command("openItem", JSONObject()
-                .put("title", intent.preview?.title ?: "RoosterTV")
-                .put("contentType", contentType)
-                .put("contentId", requireNotNull(if (content.kind == "live") content.stationId else content.catalogId))
-                .put("videoId", content.videoId)
-                .put("season", content.season)
-                .put("episode", content.episode)
-                .put("streamUrl", source.url)
-                .put("positionMs", if (content.kind == "live") 0L else intent.positionMs))
-        if (response.optString("status") != "opening") throw IOException("The TV declined the local handoff.")
-        val sessionId = response.getString("sessionId")
-        val itemId = response.getString("itemId")
-        repeat(40) {
-            delay(250)
-            val current = client.command("state", JSONObject()).optJSONObject("current")
-            if (current?.optString("sessionId") == sessionId && current.optString("itemId") == itemId) {
-                if (current.optBoolean("firstFrame")) {
-                    if (!autoplay || contentType != "series") return@withContext false
-                    val armed = try {
-                        client.command("armNext", JSONObject().put("sessionId", sessionId).put("itemId", itemId))
-                            .optString("status") == "applied"
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        false
-                    }
-                    if (armed) LanConnectAutoplay.remember(sessionId)
-                    return@withContext armed
+    val response = command("openItem", JSONObject()
+            .put("title", intent.preview?.title ?: "RoosterTV")
+            .put("contentType", contentType)
+            .put("contentId", requireNotNull(if (content.kind == "live") content.stationId else content.catalogId))
+            .put("videoId", content.videoId)
+            .put("season", content.season)
+            .put("episode", content.episode)
+            .put("streamUrl", source.url)
+            .put("positionMs", if (content.kind == "live") 0L else intent.positionMs))
+    if (response.optString("status") != "opening") throw IOException("The TV declined the local handoff.")
+    val sessionId = response.getString("sessionId")
+    val itemId = response.getString("itemId")
+    repeat(40) {
+        delay(250)
+        val current = command("state", JSONObject()).optJSONObject("current")
+        if (current?.optString("sessionId") == sessionId && current.optString("itemId") == itemId) {
+            if (current.optBoolean("firstFrame")) {
+                if (!autoplay || contentType != "series") return false
+                val armed = try {
+                    command("armNext", JSONObject().put("sessionId", sessionId).put("itemId", itemId))
+                        .optString("status") == "applied"
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    false
                 }
-                if (current.optString("state") == "error") throw IOException("The TV could not play the source.")
+                if (armed) LanConnectAutoplay.remember(sessionId)
+                return armed
             }
+            if (current.optString("state") == "error") throw IOException("The TV could not play the source.")
         }
-        throw IOException("The TV did not confirm playback.")
-    } finally {
-        runCatching { client.close() }
     }
+    throw IOException("The TV did not confirm playback.")
 }
