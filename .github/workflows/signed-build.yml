@@ -45,7 +45,7 @@ jobs:
           keytool -exportcert -rfc -keystore "$sign_dir/release.jks" \
             -storepass:env ROOSTERTV_STORE_PASSWORD -alias "$ROOSTERTV_KEY_ALIAS" > "$sign_dir/cert.pem"
           expected=$(openssl x509 -in "$sign_dir/cert.pem" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':' | tr '[:upper:]' '[:lower:]')
-          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$expected" == "a4e3b76c5c3d59d556506918f9d56e49af46dafef77e1b5ce15274a063096336" ]] || { echo "::error::Signing certificate cannot upgrade existing RoosterTV Android Mobile installations."; exit 1; }
           apksigner=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
           [[ -x "$apksigner" ]] || { echo "::error::Android build-tools unavailable."; exit 1; }
           tools_dir=$(dirname "$apksigner")
@@ -129,7 +129,7 @@ jobs:
           keytool -exportcert -rfc -keystore "$sign_dir/release.jks" \
             -storepass:env ROOSTERTV_STORE_PASSWORD -alias "$ROOSTERTV_KEY_ALIAS" > "$sign_dir/cert.pem"
           expected=$(openssl x509 -in "$sign_dir/cert.pem" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':' | tr '[:upper:]' '[:lower:]')
-          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$expected" == "a4e3b76c5c3d59d556506918f9d56e49af46dafef77e1b5ce15274a063096336" ]] || { echo "::error::Signing certificate cannot upgrade existing RoosterTV Android Mobile installations."; exit 1; }
           apksigner=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
           [[ -x "$apksigner" ]] || { echo "::error::Android build-tools unavailable."; exit 1; }
           tools_dir=$(dirname "$apksigner")
