@@ -129,7 +129,7 @@ class ConnectController(
                 localPlayback = localPlayback(),
             )
         }
-        if (_ui.value.mode == ConnectMode.Account) refreshDirectory()
+        if (!ConnectConfig.LAN_ONLY && _ui.value.mode == ConnectMode.Account) refreshDirectory()
     }
 
     fun closeSheet() {
@@ -497,6 +497,30 @@ class ConnectController(
             ),
         )
         _ui.update { it.copy(pendingStatus = null, waitingForApproval = false, notice = "Request cancelled.") }
+    }
+
+    /** Releases the current phone stream only after the paired LAN receiver confirms playback. */
+    internal suspend fun handoffCurrentStreamLocally(
+        send: suspend (ConnectTransferIntent, ConnectMediaSource) -> Unit
+    ) {
+        val local = localPlayback()
+        val content = requireNotNull(local.content)
+        val source = requireNotNull(mediaSource())
+        send(
+            ConnectTransferIntent(
+                mode = "handoff",
+                content = content,
+                positionMs = local.positionMs.coerceAtLeast(0L),
+                playing = local.playing,
+                preview = ConnectPreview(title = local.title),
+            ),
+            source
+        )
+        // The phone may have opened a different item while the TV was loading.
+        if (localPlayback().content == content && mediaSource() == source) {
+            onCutover()
+            onCutoverCommitted()
+        }
     }
 
     /** Sends the stream currently selected or playing on the phone to the selected TV. */
@@ -1307,6 +1331,7 @@ class ConnectController(
 
     /** Starts a single bounded state/lease observer for the visible Connect sheet. */
     fun startObserving() {
+        if (ConnectConfig.LAN_ONLY) return
         if (observeJob?.isActive == true) return
         observeJob = scope.launch {
             while (true) {

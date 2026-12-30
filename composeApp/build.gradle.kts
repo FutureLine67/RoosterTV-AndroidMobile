@@ -101,6 +101,9 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
     @get:Input
     abstract val connectBaseUrl: Property<String>
 
+    @get:Input
+    abstract val connectLanOnly: Property<Boolean>
+
     @TaskAction
     fun generate() {
         val props = Properties()
@@ -268,6 +271,7 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |
                 |object ConnectConfig {
                 |    const val BASE_URL = "${connectBaseUrl.get()}"
+                |    const val LAN_ONLY = ${connectLanOnly.get()}
                 |}
                 """.trimMargin()
             )
@@ -435,6 +439,7 @@ val generateRuntimeConfigs = tasks.register<GenerateRuntimeConfigsTask>("generat
     testerKey.set(if (isTestBuild) runtimeConfigValue("LIVETV_TESTER_KEY") else "")
     // Our own builds carry the app key (secret LIVETV_APP_KEY) for cloud sync and the sports files.
     appKey.set(runtimeConfigValue("LIVETV_APP_KEY"))
+    connectLanOnly.set(true)
     // Optional Connect service override for staging and emulator tests; empty uses production.
     connectBaseUrl.set(
         (findProperty("connectBaseUrl") as String?)?.trim().orEmpty()
@@ -611,6 +616,7 @@ kotlin {
                 implementation(libs.compose.uiToolingPreview)
                 implementation(libs.androidx.appcompat)
                 implementation(libs.androidx.activity.compose)
+                implementation("com.google.zxing:core:3.5.3")
                 implementation(libs.androidx.core.splashscreen)
                 implementation(libs.androidx.work.runtime)
                 implementation(libs.coil.gif)

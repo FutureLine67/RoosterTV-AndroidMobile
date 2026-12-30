@@ -264,6 +264,32 @@ fun ConnectOverlayHost(modifier: Modifier = Modifier, showButton: Boolean = true
                             controller.stopObserving()
                         }) { Text("Close") }
                     }
+                    Text("Cast from this phone", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Send the phone stream with Chromecast or AirPlay. The TV does not need the Rooster TV app.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton(
+                            onClick = { ConnectRuntime.castFromSheet() },
+                            enabled = !ui.busy,
+                        ) {
+                            Icon(Icons.Rounded.Cast, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Chromecast")
+                        }
+                        OutlinedButton(
+                            onClick = { ConnectRuntime.airPlayFromSheet() },
+                            enabled = !ui.busy,
+                        ) {
+                            Icon(Icons.Rounded.Airplay, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("AirPlay")
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    ConnectLanPairingPanel(controller)
+                    if (ConnectConfig.LAN_ONLY) return@Column
                     if (ui.busy) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(modifier = Modifier.width(20.dp).height(20.dp))
@@ -331,30 +357,7 @@ fun ConnectOverlayHost(modifier: Modifier = Modifier, showButton: Boolean = true
                         Spacer(Modifier.height(8.dp))
                     }
 
-                    Text("Cast from this phone", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Send the phone stream with Chromecast or AirPlay. The TV does not need the Rooster TV app.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedButton(
-                            onClick = { ConnectRuntime.castFromSheet() },
-                            enabled = !ui.busy,
-                        ) {
-                            Icon(Icons.Rounded.Cast, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Chromecast")
-                        }
-                        OutlinedButton(
-                            onClick = { ConnectRuntime.airPlayFromSheet() },
-                            enabled = !ui.busy,
-                        ) {
-                            Icon(Icons.Rounded.Airplay, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("AirPlay")
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
+
 
                     Text("TVs on this account", style = MaterialTheme.typography.titleMedium)
                     Text("TVs signed in to your account connect directly. A guest TV shows an 8-digit code; enter it below.")
