@@ -11,6 +11,7 @@ import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -37,6 +38,8 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
     var connectedName by remember { mutableStateOf<String?>(null) }
     var searching by remember { mutableStateOf(false) }
     var remoteOpen by remember { mutableStateOf(false) }
+    var savedGuest by remember { mutableStateOf<LanConnectPairedReceiver?>(null) }
+    var manualAddress by remember { mutableStateOf("") }
     val manager = context.getSystemService(android.net.nsd.NsdManager::class.java)
     val connectivity = context.getSystemService(ConnectivityManager::class.java)
 
@@ -60,6 +63,7 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
         scope.launch {
             try {
                 val network = localConnectNetwork(connectivity)
+                savedGuest = withContext(Dispatchers.IO) { LanConnectSavedPairing(context).load() }
                 devices = discoverLanConnectReceivers(manager)
                 own = LanConnectMobileAccount.ownDevices(network, devices)
                 if (selectedAccount == null && connectedName == null && rokuSession == null) {
@@ -67,7 +71,7 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
                     if (accountDevice != null) {
                         connectAccount(accountDevice)
                     } else {
-                        val saved = withContext(Dispatchers.IO) { LanConnectSavedPairing(context).load() }
+                        val saved = savedGuest
                         val device = saved?.let { paired -> devices.firstOrNull { it.endpoint == paired.endpoint &&
                             (it.pin == null || it.pin == paired.publicKeyPin) } }
                         if (saved != null && device != null) {
@@ -131,6 +135,7 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
                         } else {
                             val receiver = pairLanConnectReceiver(network, code, target)
                             withContext(Dispatchers.IO) { LanConnectSavedPairing(context).save(receiver) }
+                            savedGuest = receiver
                             LanConnectRokuSession.replace(null)
                         }
                         selectedAccount = null
@@ -150,6 +155,35 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
         onDismissGuestCode = { selectedGuest = null },
         guestCodeActions = { onCode -> GuestPairingQrActions(enabled = !busy, onCode = onCode) },
     )
+    val previousGuest = savedGuest
+    if (!searching && devices.isEmpty() && connectedName == null && rokuSession == null && previousGuest != null) {
+        OutlinedTextField(
+            value = manualAddress,
+            onValueChange = { if (it.length <= 21) manualAddress = it },
+            label = { Text("Paired TV’s local address") },
+            singleLine = true,
+            enabled = !busy,
+        )
+        TextButton(enabled = !busy && manualAddress.isNotBlank(), onClick = {
+            busy = true
+            scope.launch {
+                try {
+                    val receiver = previousGuest.verifyEndpoint(localConnectNetwork(connectivity), manualAddress)
+                    withContext(Dispatchers.IO) { LanConnectSavedPairing(context).save(receiver) }
+                    savedGuest = receiver
+                    connectedName = "paired TV"
+                    manualAddress = ""
+                    status = null
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    status = "Could not verify the paired TV at that address."
+                } finally {
+                    busy = false
+                }
+            }
+        }) { Text("Reconnect by local address") }
+    }
     if (!remoteOpen) {
         status?.let { Text(it) }
         return
