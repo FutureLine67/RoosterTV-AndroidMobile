@@ -121,6 +121,7 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            merges += "/META-INF/LICENSE.md"
         }
         jniLibs {
             // Also extracts the Usenet engine to nativeLibraryDir, where it can be executed.
