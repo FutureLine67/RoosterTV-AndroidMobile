@@ -33,6 +33,7 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
     var devices by remember { mutableStateOf(emptyList<LanConnectNearbyDevice>()) }
     var own by remember { mutableStateOf(emptySet<String>()) }
     var selectedGuest by remember { mutableStateOf<LanConnectNearbyDevice?>(null) }
+    var manualGuest by remember { mutableStateOf(false) }
     var selectedAccount by remember { mutableStateOf<LanConnectPairedReceiver?>(null) }
     val rokuSession by LanConnectRokuSession.current.collectAsState()
     var connectedName by remember { mutableStateOf<String?>(null) }
@@ -95,7 +96,7 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
         devices = devices.map { ConnectLanDevice(it.id, it.name, it.id in own) },
         searching = searching,
         connectedName = rokuSession?.name ?: connectedName,
-        guestName = selectedGuest?.name,
+        guestName = selectedGuest?.name ?: "a TV".takeIf { manualGuest },
         onDiscover = { refresh() },
         onShow = { remoteOpen = !remoteOpen },
         onSelect = { id ->
@@ -122,13 +123,13 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
         },
         onPairGuest = { code ->
             val target = selectedGuest
-            if (target != null && !busy) {
+            if ((target != null || manualGuest) && !busy) {
                 busy = true
                 scope.launch {
                     try {
                         LanConnectAutoplay.clear()
                         val network = localConnectNetwork(connectivity)
-                        if (target.transport == "roku-https-poll") {
+                        if (target?.transport == "roku-https-poll") {
                             LanConnectRokuSession.replace(null)
                             val endpoint = pairLanConnectRoku(network, target, code)
                             LanConnectRokuSession.replace(LanConnectRokuSession.Connected(target.name, endpoint))
@@ -140,19 +141,29 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
                         }
                         selectedAccount = null
                         selectedGuest = null
-                        connectedName = target.name
+                        manualGuest = false
+                        connectedName = target?.name ?: "TV"
                         status = null
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
-                        status = "Could not pair. Enter the code shown on ${target.name}."
+                        status = "Could not pair. Enter the code shown on ${target?.name ?: "the TV"}."
                     } finally {
                         busy = false
                     }
                 }
             }
         },
-        onDismissGuestCode = { selectedGuest = null },
+        onDismissGuestCode = {
+            selectedGuest = null
+            manualGuest = false
+        },
+        onOpenGuestCode = {
+            if (!busy) {
+                status = null
+                manualGuest = true
+            }
+        },
         guestCodeActions = { onCode -> GuestPairingQrActions(enabled = !busy, onCode = onCode) },
     )
     val previousGuest = savedGuest

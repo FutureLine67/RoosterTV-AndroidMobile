@@ -28,12 +28,16 @@ internal fun NearbyConnectDevices(
     onSelect: (String) -> Unit,
     onPairGuest: (String) -> Unit,
     onDismissGuestCode: () -> Unit,
+    onOpenGuestCode: (() -> Unit)? = null,
     guestCodeActions: (@Composable ((String) -> Unit) -> Unit)? = null,
 ) {
     NearbyConnectSection(title = "TVs on your local network") {
         if (searching) Text("Looking for RoosterTV devices…")
         else if (devices.isEmpty()) Text("No RoosterTV devices found on this network.")
         TextButton(onClick = { onDiscover() }, enabled = !searching) { Text("Refresh") }
+        if (!searching && connectedName == null && onOpenGuestCode != null) {
+            TextButton(onClick = onOpenGuestCode) { Text("Enter TV code") }
+        }
         connectedName?.let {
             Text("Connected to $it")
             TextButton(onClick = { onShow() }) { Text("Open remote") }
