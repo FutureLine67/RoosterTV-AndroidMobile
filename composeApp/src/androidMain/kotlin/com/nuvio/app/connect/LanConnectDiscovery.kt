@@ -23,6 +23,7 @@ internal data class LanConnectNearbyDevice(
     val pin: String?,
     val transport: String? = null,
     val supportsReverseAccount: Boolean = false,
+    val supportsRokuAccount: Boolean = false,
 )
 
 internal suspend fun discoverLanConnectReceivers(manager: NsdManager): List<LanConnectNearbyDevice> {
@@ -96,7 +97,8 @@ private suspend fun resolveLanAdvertisement(manager: NsdManager, service: NsdSer
                     LanConnectNearbyDevice("${host.hostAddress}:${info.port}", info.serviceName, endpoint,
                         info.attributes["pin"]?.decodeToString(),
                         info.attributes["transport"]?.decodeToString(),
-                        info.attributes["account"]?.decodeToString() == "reverse-v1")
+                        info.attributes["account"]?.decodeToString() == "reverse-v1",
+                        info.attributes["account"]?.decodeToString() == "roku-proof-v1")
                 } else null)
             }
         }

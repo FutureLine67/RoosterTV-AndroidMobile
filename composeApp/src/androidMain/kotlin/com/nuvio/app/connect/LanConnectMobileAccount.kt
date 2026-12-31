@@ -34,6 +34,8 @@ import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 import org.json.JSONObject
 
 internal object LanConnectMobileAccount {
@@ -52,44 +54,75 @@ internal object LanConnectMobileAccount {
     }
 
     private suspend fun identity(): Identity? {
-        val account = AuthRepository.state.value as? AuthState.Authenticated ?: return null
-        if (account.isAnonymous) return null
-        val session = SupabaseProvider.client.auth.currentSessionOrNull() ?: return null
-        if (session.user?.id != account.userId) return null
         val point = (keys.public as ECPublicKey).w
         val key = JSONObject().put("kty", "EC").put("crv", "P-256")
             .put("x", LanConnectAccountCredential.encode(LanConnectAccountCredential.coordinate(point.affineX)))
             .put("y", LanConnectAccountCredential.encode(LanConnectAccountCredential.coordinate(point.affineY)))
-        val payload = JSONObject().put("publicKey", key)
-        val response = http.post("https://api.roostertv.app/api/account/device-credential") {
-            header(HttpHeaders.Authorization, "Bearer ${session.accessToken}")
-            setBody(TextContent(payload.toString(), ContentType.Application.Json))
-        }
-        if (response.status.value != 200 || AuthRepository.state.value != account) return null
-        val token = JSONObject(response.bodyAsText()).getString("credential")
+        val (account, result) = requestAccountProof(JSONObject().put("publicKey", key)) ?: return null
+        val token = result.getString("credential")
         val proof = LanConnectAccountCredential.verify(token, issuer, System.currentTimeMillis() / 1000) ?: return null
         if (proof.deviceKey.w != point) return null
         return Identity(token, account, proof)
     }
 
-    suspend fun ownDevices(network: Network, candidates: List<LanConnectNearbyDevice>): Set<String> {
-        if (candidates.none { it.pin != null || it.supportsReverseAccount }) return emptySet()
-        val local = try {
-            identity()
+    private suspend fun requestAccountProof(payload: JSONObject): Pair<AuthState.Authenticated, JSONObject>? {
+        val account = AuthRepository.state.value as? AuthState.Authenticated ?: return null
+        if (account.isAnonymous) return null
+        val session = SupabaseProvider.client.auth.currentSessionOrNull() ?: return null
+        if (session.user?.id != account.userId) return null
+        val response = http.post("https://api.roostertv.app/api/account/device-credential") {
+            header(HttpHeaders.Authorization, "Bearer ${session.accessToken}")
+            setBody(TextContent(payload.toString(), ContentType.Application.Json))
+        }
+        if (response.status.value != 200 || AuthRepository.state.value != account) return null
+        val text = response.bodyAsText()
+        return if (text.length <= 4096) account to JSONObject(text) else null
+    }
+
+    private data class RokuKey(val epoch: Long, val expiresAt: Long, val key: ByteArray)
+    private data class RokuAccount(val account: AuthState.Authenticated, val keys: List<RokuKey>)
+
+    private suspend fun rokuAccount(): RokuAccount? {
+        val (account, result) = requestAccountProof(JSONObject().put("mode", "roku-lan-account-v1")) ?: return null
+        if (result.optString("mode") != "roku-lan-account-v1") return null
+        val entries = result.getJSONArray("keys")
+        if (entries.length() !in 1..2) return null
+        val proofs = (0 until entries.length()).map { index ->
+            val entry = entries.getJSONObject(index)
+            val key = checkNotNull(LanConnectAccountCredential.decode(entry.getString("key")))
+            require(key.size == 32)
+            RokuKey(entry.getLong("epoch"), entry.getLong("expiresAt"), key)
+        }
+        return RokuAccount(account, proofs)
+    }
+
+    private suspend fun <T> availableProof(request: suspend () -> T?): T? =
+        try {
+            request()
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
             null
-        } ?: return emptySet()
+        }
+
+    suspend fun ownDevices(network: Network, candidates: List<LanConnectNearbyDevice>): Set<String> {
+        val local = if (candidates.any { it.pin != null || it.supportsReverseAccount }) availableProof { identity() } else null
+        val roku = if (candidates.any { it.supportsRokuAccount }) availableProof { rokuAccount() } else null
+        if (local == null && roku == null) return emptySet()
         return runInterruptible(Dispatchers.IO) {
             candidates.filter { device ->
                 runCatching {
-                    if (device.supportsReverseAccount) {
-                        val offer = reverseOffer(network, device, local, reverseNonce())
+                    if (device.supportsRokuAccount) {
+                        val offer = rokuOffer(network, device, checkNotNull(roku), reverseNonce())
+                        val reply = reverseRequest(network, device, "roku-account-probe", offer.body)
+                        require(MessageDigest.isEqual(offer.receiverProof.encodeToByteArray(),
+                            reply.getString("proof").encodeToByteArray()))
+                    } else if (device.supportsReverseAccount) {
+                        val offer = reverseOffer(network, device, checkNotNull(local), reverseNonce())
                         require(offer.verify(reverseRequest(network, device, "account-probe", offer.body)))
                     } else {
                         val pin = checkNotNull(device.pin)
-                        LanConnectClient(openLanConnectSocket(network, device.endpoint, pin)).use { challenge(it, local, pin) }
+                        LanConnectClient(openLanConnectSocket(network, device.endpoint, pin)).use { challenge(it, checkNotNull(local), pin) }
                     }
                 }.isSuccess
             }.mapTo(mutableSetOf()) { it.id }
@@ -97,7 +130,8 @@ internal object LanConnectMobileAccount {
     }
 
     suspend fun connectReverse(network: Network, device: LanConnectNearbyDevice): LanConnectRokuEndpoint {
-        val local = checkNotNull(identity())
+        val roku = if (device.supportsRokuAccount) checkNotNull(rokuAccount()) else null
+        val local = if (roku == null) checkNotNull(identity()) else null
         val endpoint = runInterruptible(Dispatchers.IO) {
             val address = DatagramSocket().use { socket ->
                 network.bindSocket(socket)
@@ -112,9 +146,15 @@ internal object LanConnectMobileAccount {
                         .put("v", 1).put("host", address.hostAddress).put("port", listener.port)
                         .put("nonce", clientNonce).put("certificate", listener.certificatePem)
                         .toString().encodeToByteArray())
-                    val offer = reverseOffer(network, device, local, clientNonce, ticket)
-                    listener.expectAccountPairing { reply -> offer.verify(JSONObject(reply.toString())) }
-                    reverseRequest(network, device, "account-open", offer.body)
+                    if (roku != null) {
+                        val offer = rokuOffer(network, device, roku, clientNonce, ticket)
+                        listener.expectPairing(offer.pairProof)
+                        reverseRequest(network, device, "roku-account-open", offer.body)
+                    } else {
+                        val offer = reverseOffer(network, device, checkNotNull(local), clientNonce, ticket)
+                        listener.expectAccountPairing { reply -> offer.verify(JSONObject(reply.toString())) }
+                        reverseRequest(network, device, "account-open", offer.body)
+                    }
                 } catch (error: Exception) {
                     listener.close()
                     throw error
@@ -134,6 +174,27 @@ internal object LanConnectMobileAccount {
     }
 
     private data class ReverseOffer(val body: JSONObject, val verify: (JSONObject) -> Boolean)
+    private data class RokuOffer(val body: JSONObject, val receiverProof: String, val pairProof: String)
+
+    private fun rokuOffer(
+        network: Network, device: LanConnectNearbyDevice, local: RokuAccount, clientNonce: String, ticket: String = "",
+    ): RokuOffer {
+        val challenge = reverseRequest(network, device, "roku-account-challenge")
+        val nonce = challenge.getString("nonce")
+        val epoch = challenge.getLong("epoch")
+        val entry = local.keys.first { it.epoch == epoch && it.expiresAt > System.currentTimeMillis() / 1000 }
+        require(nonce.matches(Regex("[a-f0-9]{12}4[a-f0-9]{3}[89ab][a-f0-9]{15}")) &&
+            AuthRepository.state.value == local.account)
+        val host = requireNotNull(device.endpoint.address.hostAddress)
+        fun mac(role: String): ByteArray = Mac.getInstance("HmacSHA256").run {
+            init(SecretKeySpec(entry.key, "HmacSHA256"))
+            doFinal("roku-lan-account-v1.$role.$host.$epoch.$nonce.$clientNonce.$ticket".encodeToByteArray())
+        }
+        fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val body = JSONObject().put("epoch", epoch).put("nonce", nonce).put("clientNonce", clientNonce)
+            .put("ticket", ticket).put("proof", hex(mac("controller")))
+        return RokuOffer(body, hex(mac("receiver")), LanConnectAccountCredential.encode(mac("pair")))
+    }
 
     private fun reverseNonce() =
         LanConnectAccountCredential.encode(ByteArray(32).also(SecureRandom()::nextBytes))
@@ -178,7 +239,8 @@ internal object LanConnectMobileAccount {
         network: Network, device: LanConnectNearbyDevice, path: String, body: JSONObject? = null,
     ): JSONObject {
         val host = device.endpoint.address
-        require(device.supportsReverseAccount && device.transport == "roku-https-poll" && device.endpoint.port == 47654)
+        require((device.supportsReverseAccount || device.supportsRokuAccount) &&
+            device.transport == "roku-https-poll" && device.endpoint.port == 47654)
         require(host is Inet4Address && (host.isSiteLocalAddress || host.isLinkLocalAddress))
         val connection = network.openConnection(URL("http://${host.hostAddress}:47654/lan-connect/$path"), Proxy.NO_PROXY) as HttpURLConnection
         try {
