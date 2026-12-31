@@ -95,7 +95,7 @@ internal fun readGuestCode(code: String): GuestCode {
     return GuestCode(endpoint, pin, secret)
 }
 
-private fun lanConnectIPv4(host: String): InetAddress {
+internal fun lanConnectIPv4(host: String): InetAddress {
     val octets = host.split('.')
     require(octets.size == 4)
     return InetAddress.getByAddress(octets.map {

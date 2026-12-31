@@ -11,6 +11,7 @@ import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,6 +42,7 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
     var remoteOpen by remember { mutableStateOf(false) }
     var savedGuest by remember { mutableStateOf<LanConnectPairedReceiver?>(null) }
     var manualAddress by remember { mutableStateOf("") }
+    var findAddress by remember { mutableStateOf<String?>(null) }
     val manager = context.getSystemService(android.net.nsd.NsdManager::class.java)
     val connectivity = context.getSystemService(ConnectivityManager::class.java)
 
@@ -124,6 +126,7 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
         connectedName = rokuSession?.name ?: connectedName,
         guestName = selectedGuest?.name ?: "a TV".takeIf { manualGuest },
         onDiscover = { refresh() },
+        onFindByAddress = { if (!busy) findAddress = "" },
         onShow = { remoteOpen = !remoteOpen },
         onSelect = { id ->
             devices.firstOrNull { it.id == id }?.let { device ->
@@ -192,6 +195,44 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
         },
         guestCodeActions = { onCode -> GuestPairingQrActions(enabled = !busy, onCode = onCode) },
     )
+    findAddress?.let { address ->
+        AlertDialog(
+            onDismissRequest = { findAddress = null },
+            title = { Text("Find TV by local address") },
+            text = {
+                OutlinedTextField(address, { if (it.length <= 15) findAddress = it },
+                    label = { Text("TV local IP address") }, singleLine = true)
+            },
+            confirmButton = {
+                TextButton(enabled = address.isNotBlank() && !busy, onClick = {
+                    findAddress = null
+                    busy = true
+                    scope.launch {
+                        try {
+                            val network = localConnectNetwork(connectivity)
+                            val device = LanConnectMobileAccount.identify(network, address)
+                            devices = devices.filterNot { it.id == device.id } + device
+                            own = own - device.id
+                            if (device.id in LanConnectMobileAccount.ownDevices(network, listOf(device))) {
+                                own = own + device.id
+                                connectAccount(device)
+                                status = null
+                            } else {
+                                selectedGuest = device
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            status = "Could not connect to RoosterTV at that local address."
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }) { Text("Find TV") }
+            },
+            dismissButton = { TextButton(onClick = { findAddress = null }) { Text("Cancel") } },
+        )
+    }
     val previousGuest = savedGuest
     if (!searching && devices.isEmpty() && connectedName == null && rokuSession == null && previousGuest != null) {
         OutlinedTextField(
