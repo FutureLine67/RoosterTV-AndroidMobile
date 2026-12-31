@@ -139,7 +139,8 @@ internal object LanConnectMobileAccount {
                 socket.localAddress
             }
             require(address is Inet4Address && (address.isSiteLocalAddress || address.isLinkLocalAddress))
-            LanConnectRokuEndpoint(address).also { listener ->
+            val account = roku?.account ?: checkNotNull(local).account
+            LanConnectRokuEndpoint(address, accountIsCurrent = { AuthRepository.state.value == account }).also { listener ->
                 try {
                     val clientNonce = reverseNonce()
                     val ticket = Base64.getEncoder().encodeToString(JSONObject()
