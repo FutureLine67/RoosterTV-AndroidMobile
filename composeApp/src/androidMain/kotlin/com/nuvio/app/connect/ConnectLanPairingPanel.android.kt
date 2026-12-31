@@ -53,9 +53,14 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
 
     suspend fun connectAccount(device: LanConnectNearbyDevice) {
         if (device.supportsReverseAccount || device.supportsRokuAccount) {
+            val userId = checkNotNull(LanConnectRokuSession.signedInUserId())
             LanConnectRokuSession.replace(null)
             val endpoint = LanConnectMobileAccount.connectReverse(localConnectNetwork(connectivity), device)
-            LanConnectRokuSession.replace(LanConnectRokuSession.Connected(device.name, endpoint))
+            if (LanConnectRokuSession.signedInUserId() != userId) {
+                withContext(Dispatchers.IO) { endpoint.close() }
+                error("The signed-in account changed.")
+            }
+            LanConnectRokuSession.replace(LanConnectRokuSession.Connected(device.name, endpoint, device, userId))
             selectedAccount = null
             connectedName = device.name
             return
@@ -79,7 +84,11 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
                 own = LanConnectMobileAccount.ownDevices(network, devices)
                 if (busy) return@launch
                 val activeRoku = LanConnectRokuSession.current.value
-                if (activeRoku != null && !activeRoku.endpoint.isConnected()) {
+                val discardSession = activeRoku?.let { session ->
+                    if (session.accountDevice == null) !session.endpoint.isConnected()
+                    else session.accountUserId != LanConnectRokuSession.signedInUserId()
+                } ?: false
+                if (discardSession) {
                     LanConnectRokuSession.replace(null)
                     connectedName = null
                 }
@@ -270,12 +279,12 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
         busy = true
         scope.launch {
             try {
-                val roku = rokuSession?.endpoint
+                val network = localConnectNetwork(connectivity)
+                val roku = LanConnectRokuSession.endpointForControl(network)
                 val receiver = selectedAccount ?: withContext(Dispatchers.IO) { LanConnectSavedPairing(context).load() }
                 if (receiver == null && roku == null) {
                     status = "Pair a TV first."
                 } else {
-                    val network = localConnectNetwork(context.getSystemService(ConnectivityManager::class.java))
                     status = withContext(Dispatchers.IO) {
                         suspend fun check(command: suspend (String, JSONObject) -> JSONObject): String {
                             val current = command("state", JSONObject()).optJSONObject("current")
@@ -351,9 +360,9 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
         busy = true
         scope.launch {
             try {
-                val roku = rokuSession?.endpoint
+                val network = localConnectNetwork(connectivity)
+                val roku = LanConnectRokuSession.endpointForControl(network)
                 val receiver = selectedAccount ?: withContext(Dispatchers.IO) { LanConnectSavedPairing(context).load() }
-                val network = localConnectNetwork(context.getSystemService(ConnectivityManager::class.java))
                 if (receiver == null && roku == null) {
                     status = "Pair a TV first."
                 } else {
@@ -389,6 +398,7 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
                 try {
                     val receiver = selectedAccount ?: withContext(Dispatchers.IO) { LanConnectSavedPairing(context).load() }
                     val network = localConnectNetwork(connectivity)
+                    val roku = LanConnectRokuSession.endpointForControl(network)
                     val cancelled = withContext(Dispatchers.IO) {
                         suspend fun cancel(command: suspend (String, JSONObject) -> JSONObject): Boolean {
                             val item = command("state", JSONObject()).optJSONObject("current")
@@ -397,7 +407,6 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
                                     .put("sessionId", armed).put("itemId", item.getString("itemId")))
                                     .optString("status") == "applied"
                         }
-                        val roku = rokuSession?.endpoint
                         if (roku != null) {
                             cancel(roku::command)
                         } else {

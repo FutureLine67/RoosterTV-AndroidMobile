@@ -1,10 +1,14 @@
 package com.nuvio.app.connect
 
 import android.net.Network
+import com.nuvio.app.core.auth.AuthRepository
+import com.nuvio.app.core.auth.AuthState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.net.DatagramSocket
@@ -67,14 +71,39 @@ internal suspend fun pairLanConnectRoku(
 }
 
 internal object LanConnectRokuSession {
-    data class Connected(val name: String, val endpoint: LanConnectRokuEndpoint)
+    data class Connected(
+        val name: String,
+        val endpoint: LanConnectRokuEndpoint,
+        val accountDevice: LanConnectNearbyDevice? = null,
+        val accountUserId: String? = null,
+    )
 
     private val active = MutableStateFlow<Connected?>(null)
+    private val lock = Mutex()
     val current = active.asStateFlow()
 
-    suspend fun replace(connection: Connected?) {
+    fun signedInUserId(): String? =
+        (AuthRepository.state.value as? AuthState.Authenticated)?.takeUnless { it.isAnonymous }?.userId
+
+    suspend fun replace(connection: Connected?) = lock.withLock {
         val old = active.value
         active.value = connection
         withContext(Dispatchers.IO) { old?.endpoint?.close() }
+    }
+
+    suspend fun endpointForControl(network: Network): LanConnectRokuEndpoint? = lock.withLock {
+        val selected = active.value ?: return@withLock null
+        val device = selected.accountDevice
+        if (device != null) check(signedInUserId() == selected.accountUserId)
+        if (selected.endpoint.isConnected()) return@withLock selected.endpoint
+        checkNotNull(device) { "Enter the TV's guest code again to reconnect." }
+        withContext(Dispatchers.IO) { selected.endpoint.close() }
+        val endpoint = LanConnectMobileAccount.connectReverse(network, device)
+        if (signedInUserId() != selected.accountUserId) {
+            withContext(Dispatchers.IO) { endpoint.close() }
+            error("The signed-in account changed.")
+        }
+        active.value = selected.copy(endpoint = endpoint)
+        endpoint
     }
 }
