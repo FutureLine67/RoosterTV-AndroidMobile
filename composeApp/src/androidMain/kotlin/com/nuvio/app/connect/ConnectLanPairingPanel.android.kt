@@ -68,10 +68,22 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
                 devices = discoverLanConnectReceivers(manager)
                 own = LanConnectMobileAccount.ownDevices(network, devices)
                 if (selectedAccount == null && connectedName == null && rokuSession == null) {
-                    val accountDevice = devices.firstOrNull { it.id in own }
-                    if (accountDevice != null) {
-                        connectAccount(accountDevice)
-                    } else {
+                    var accountConnectionFailed = false
+                    for (device in devices.filter { it.id in own }) {
+                        try {
+                            connectAccount(device)
+                            status = null
+                            break
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            accountConnectionFailed = true
+                        }
+                    }
+                    if (connectedName == null) {
+                        if (accountConnectionFailed) {
+                            status = "Could not connect to your nearby TVs. Select a device to retry."
+                        }
                         val saved = savedGuest
                         val device = saved?.let { paired -> devices.firstOrNull { it.endpoint == paired.endpoint &&
                             (it.pin == null || it.pin == paired.publicKeyPin) } }
