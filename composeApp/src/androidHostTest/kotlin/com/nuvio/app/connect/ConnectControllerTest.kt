@@ -231,13 +231,12 @@ class ConnectControllerTest {
     )
 
     @Test
-    fun accountDirectoryThenGuestClaimKeepsTokenPrivateAndClearsDirectory() = runTest {
+    fun openingLanSheetSkipsHostedDirectoryAndGuestTokenStaysPrivate() = runTest {
         val api = FakeConnectApi()
         val c = controller(api)
         c.openSheet()
-        assertEquals(1, api.directoryCalls)
-        assertEquals(2, c.snapshot().directory.size)
-        assertEquals("acct_token_value", api.lastTokenUsed)
+        assertEquals(0, api.directoryCalls)
+        assertTrue(c.snapshot().directory.isEmpty())
 
         c.pairGuest("1234 5678")
         assertEquals(ConnectMode.Guest, c.snapshot().mode)
@@ -249,7 +248,7 @@ class ConnectControllerTest {
         assertEquals("acct_token_value", api.claimToken)
 
         c.refreshDirectory()
-        assertEquals(1, api.directoryCalls, "Guest mode must not read the account directory")
+        assertEquals(0, api.directoryCalls, "Guest mode must not read the account directory")
         assertTrue(c.snapshot().directory.isEmpty())
 
         c.leaveGuest()
@@ -259,22 +258,20 @@ class ConnectControllerTest {
     }
 
     @Test
-    fun guestPairRestartsObserverAfterAuthFailure() = runTest {
+    fun lanSheetDoesNotStartHostedObserverAfterGuestPairing() = runTest {
         val api = FakeConnectApi()
-        api.waitErrorOnce = ConnectApiException("AUTH_REQUIRED", "Sign in or pair again.")
         api.waitCancels = true
         val c = controller(api, scope = backgroundScope)
         c.updateForeground(true)
         c.openSheet()
         c.pairGuest("1234 5678")
         runCurrent()
-        assertEquals(1, api.waitCalls)
+        assertEquals(0, api.waitCalls)
         assertNull(c.snapshot().lease)
 
-        // A new guest pairing must start the observer again after the auth failure stopped it.
         c.pairGuest("1234 5678")
         runCurrent()
-        assertEquals(2, api.waitCalls)
+        assertEquals(0, api.waitCalls)
     }
 
     @Test
@@ -964,14 +961,6 @@ class ConnectControllerTest {
         assertEquals("pl_live_channel", (prepare["content"] as JsonObject)["stationId"]?.jsonPrimitive?.content)
         val claim = ConnectBodies.guestClaim("phone_1", "sec_test_0123456789abcdef0123456789abcdef", code = "12345678", profileName = "p".repeat(90))
         assertTrue((claim["profileName"]?.jsonPrimitive?.content ?: "").length <= 48)
-    }
-
-    @Test
-    fun directoryNamesThisControllerSoBlockedTvsAreReported() = runTest {
-        val api = FakeConnectApi()
-        val c = controller(api)
-        c.openSheet()
-        assertEquals("phone_test", api.lastDirectoryControllerId)
     }
 
     @Test
