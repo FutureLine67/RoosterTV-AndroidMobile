@@ -59,7 +59,7 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
     }
 
     fun refresh() {
-        if (searching) return
+        if (searching || busy) return
         searching = true
         scope.launch {
             try {
@@ -67,7 +67,13 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
                 savedGuest = withContext(Dispatchers.IO) { LanConnectSavedPairing(context).load() }
                 devices = discoverLanConnectReceivers(manager)
                 own = LanConnectMobileAccount.ownDevices(network, devices)
-                if (selectedAccount == null && connectedName == null && rokuSession == null) {
+                if (busy) return@launch
+                val activeRoku = LanConnectRokuSession.current.value
+                if (activeRoku != null && !activeRoku.endpoint.isConnected()) {
+                    LanConnectRokuSession.replace(null)
+                    connectedName = null
+                }
+                if (selectedAccount == null && connectedName == null && LanConnectRokuSession.current.value == null) {
                     var accountConnectionFailed = false
                     for (device in devices.filter { it.id in own }) {
                         try {
