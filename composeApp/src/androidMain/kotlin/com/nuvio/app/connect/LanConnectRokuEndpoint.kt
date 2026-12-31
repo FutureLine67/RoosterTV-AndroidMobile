@@ -26,6 +26,7 @@ internal class LanConnectRokuEndpoint(private val address: InetAddress, port: In
     private var controller: String? = null
     private var receivedAt = 0L
     private var lastResult: JsonObject? = null
+    private var accountVerifier: ((JsonObject) -> Boolean)? = null
 
     private class Pending(val command: JsonObject, val sequence: Long, val expires: Long, var delivered: Boolean = false)
 
@@ -47,6 +48,11 @@ internal class LanConnectRokuEndpoint(private val address: InetAddress, port: In
     val port get() = server.listeningPort
 
     fun expectPairing(secret: String) = pairing.expect(secret)
+
+    @Synchronized
+    fun expectAccountPairing(verify: (JsonObject) -> Boolean) {
+        accountVerifier = verify
+    }
 
     @Synchronized
     fun isConnected(): Boolean =
@@ -106,9 +112,16 @@ internal class LanConnectRokuEndpoint(private val address: InetAddress, port: In
 
     @Synchronized
     private fun dispatch(path: String, body: JsonObject): JsonObject? {
-        if (path == "/lan-connect/pair") {
+        if (path == "/lan-connect/pair" || path == "/lan-connect/pair-account") {
             if (controller != null) return null
-            return pairing.authenticate("pair", body)?.also {
+            val credential = if (path == "/lan-connect/pair-account") {
+                if (accountVerifier?.invoke(body) != true) return null
+                accountVerifier = null
+                pairing.issueVerified()
+            } else {
+                pairing.authenticate("pair", body)
+            }
+            return credential?.also {
                 controller = it.getValue("controllerId").jsonPrimitive.content
                 receivedAt = System.nanoTime()
             }

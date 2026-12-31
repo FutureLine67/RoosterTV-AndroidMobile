@@ -50,6 +50,14 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
     }
 
     suspend fun connectAccount(device: LanConnectNearbyDevice) {
+        if (device.supportsReverseAccount) {
+            LanConnectRokuSession.replace(null)
+            val endpoint = LanConnectMobileAccount.connectReverse(localConnectNetwork(connectivity), device)
+            LanConnectRokuSession.replace(LanConnectRokuSession.Connected(device.name, endpoint))
+            selectedAccount = null
+            connectedName = device.name
+            return
+        }
         val pin = checkNotNull(device.pin)
         val receiver = LanConnectPairedReceiver(device.endpoint, pin, "", "", accountDevice = device)
         withContext(Dispatchers.IO) { receiver.connect(localConnectNetwork(connectivity)).close() }

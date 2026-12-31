@@ -15,16 +15,25 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.content.TextContent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withTimeout
 import java.math.BigInteger
+import java.net.DatagramSocket
+import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.Proxy
+import java.net.URL
 import java.nio.ByteBuffer
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.security.Signature
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.X509EncodedKeySpec
+import java.util.Base64
 import org.json.JSONObject
 
 internal object LanConnectMobileAccount {
@@ -64,7 +73,7 @@ internal object LanConnectMobileAccount {
     }
 
     suspend fun ownDevices(network: Network, candidates: List<LanConnectNearbyDevice>): Set<String> {
-        if (candidates.none { it.pin != null }) return emptySet()
+        if (candidates.none { it.pin != null || it.supportsReverseAccount }) return emptySet()
         val local = try {
             identity()
         } catch (error: CancellationException) {
@@ -74,11 +83,124 @@ internal object LanConnectMobileAccount {
         } ?: return emptySet()
         return runInterruptible(Dispatchers.IO) {
             candidates.filter { device ->
-                val pin = device.pin ?: return@filter false
                 runCatching {
-                    LanConnectClient(openLanConnectSocket(network, device.endpoint, pin)).use { challenge(it, local, pin) }
+                    if (device.supportsReverseAccount) {
+                        val offer = reverseOffer(network, device, local, reverseNonce())
+                        require(offer.verify(reverseRequest(network, device, "account-probe", offer.body)))
+                    } else {
+                        val pin = checkNotNull(device.pin)
+                        LanConnectClient(openLanConnectSocket(network, device.endpoint, pin)).use { challenge(it, local, pin) }
+                    }
                 }.isSuccess
             }.mapTo(mutableSetOf()) { it.id }
+        }
+    }
+
+    suspend fun connectReverse(network: Network, device: LanConnectNearbyDevice): LanConnectRokuEndpoint {
+        val local = checkNotNull(identity())
+        val endpoint = runInterruptible(Dispatchers.IO) {
+            val address = DatagramSocket().use { socket ->
+                network.bindSocket(socket)
+                socket.connect(device.endpoint)
+                socket.localAddress
+            }
+            require(address is Inet4Address && (address.isSiteLocalAddress || address.isLinkLocalAddress))
+            LanConnectRokuEndpoint(address).also { listener ->
+                try {
+                    val clientNonce = reverseNonce()
+                    val ticket = Base64.getEncoder().encodeToString(JSONObject()
+                        .put("v", 1).put("host", address.hostAddress).put("port", listener.port)
+                        .put("nonce", clientNonce).put("certificate", listener.certificatePem)
+                        .toString().encodeToByteArray())
+                    val offer = reverseOffer(network, device, local, clientNonce, ticket)
+                    listener.expectAccountPairing { reply -> offer.verify(JSONObject(reply.toString())) }
+                    reverseRequest(network, device, "account-open", offer.body)
+                } catch (error: Exception) {
+                    listener.close()
+                    throw error
+                }
+            }
+        }
+        var paired = false
+        try {
+            withTimeout(10_000) {
+                while (!endpoint.isConnected()) delay(150)
+            }
+            paired = true
+            return endpoint
+        } finally {
+            if (!paired) endpoint.close()
+        }
+    }
+
+    private data class ReverseOffer(val body: JSONObject, val verify: (JSONObject) -> Boolean)
+
+    private fun reverseNonce() =
+        LanConnectAccountCredential.encode(ByteArray(32).also(SecureRandom()::nextBytes))
+
+    private fun reverseOffer(
+        network: Network, device: LanConnectNearbyDevice, local: Identity,
+        clientNonce: String, ticket: String? = null,
+    ): ReverseOffer {
+        val nonce = reverseRequest(network, device, "account-challenge").getString("nonce")
+        require(LanConnectAccountCredential.decode(nonce)?.size == 32 && local.isCurrent())
+        val host = requireNotNull(device.endpoint.address.hostAddress)
+        fun fingerprint(text: String) = LanConnectAccountCredential.encode(
+            MessageDigest.getInstance("SHA-256").digest(text.encodeToByteArray())
+        )
+        fun transcript(role: String, credential: String): ByteArray {
+            val fields = listOf("roostertv-reverse-account-v1", role, host, nonce, clientNonce, fingerprint(credential))
+            return (if (ticket == null) fields else fields + fingerprint(ticket)).joinToString(".").encodeToByteArray()
+        }
+        val proof = Signature.getInstance("SHA256withECDSA").run {
+            initSign(keys.private)
+            update(transcript("controller", local.token))
+            sign()
+        }
+        val body = JSONObject().put("nonce", nonce).put("clientNonce", clientNonce)
+            .put("credential", local.token).put("proof", LanConnectAccountCredential.encode(proof))
+        if (ticket != null) body.put("ticket", ticket)
+        return ReverseOffer(body) { reply ->
+            val credential = reply.getString("credential")
+            val remote = LanConnectAccountCredential.verify(credential, issuer, System.currentTimeMillis() / 1000)
+            val text = reply.optString("proof")
+            val signature = text.takeIf { it.length <= 100 }?.let { LanConnectAccountCredential.decode(it) }
+            remote != null && signature != null && remote.subject == local.proof.subject && local.isCurrent() &&
+                Signature.getInstance("SHA256withECDSA").run {
+                    initVerify(remote.deviceKey)
+                    update(transcript("receiver", credential))
+                    verify(signature)
+                }
+        }
+    }
+
+    private fun reverseRequest(
+        network: Network, device: LanConnectNearbyDevice, path: String, body: JSONObject? = null,
+    ): JSONObject {
+        val host = device.endpoint.address
+        require(device.supportsReverseAccount && device.transport == "roku-https-poll" && device.endpoint.port == 47654)
+        require(host is Inet4Address && (host.isSiteLocalAddress || host.isLinkLocalAddress))
+        val connection = network.openConnection(URL("http://${host.hostAddress}:47654/lan-connect/$path"), Proxy.NO_PROXY) as HttpURLConnection
+        try {
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 3_000
+            connection.readTimeout = 3_000
+            if (body != null) {
+                val bytes = body.toString().encodeToByteArray()
+                connection.requestMethod = "POST"
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.setFixedLengthStreamingMode(bytes.size)
+                connection.outputStream.use { it.write(bytes) }
+            }
+            require(connection.responseCode == 200)
+            val length = connection.contentLength
+            require(length in 1..4096)
+            val bytes = ByteArray(length)
+            java.io.DataInputStream(connection.inputStream).use { it.readFully(bytes) }
+            return JSONObject(bytes.decodeToString(throwOnInvalidSequence = true))
+        } finally {
+            connection.disconnect()
         }
     }
 

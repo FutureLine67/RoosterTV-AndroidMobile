@@ -22,6 +22,7 @@ internal data class LanConnectNearbyDevice(
     val endpoint: InetSocketAddress,
     val pin: String?,
     val transport: String? = null,
+    val supportsReverseAccount: Boolean = false,
 )
 
 internal suspend fun discoverLanConnectReceivers(manager: NsdManager): List<LanConnectNearbyDevice> {
@@ -94,7 +95,8 @@ private suspend fun resolveLanAdvertisement(manager: NsdManager, service: NsdSer
                     val endpoint = InetSocketAddress(host, info.port)
                     LanConnectNearbyDevice("${host.hostAddress}:${info.port}", info.serviceName, endpoint,
                         info.attributes["pin"]?.decodeToString(),
-                        info.attributes["transport"]?.decodeToString())
+                        info.attributes["transport"]?.decodeToString(),
+                        info.attributes["account"]?.decodeToString() == "reverse-v1")
                 } else null)
             }
         }
