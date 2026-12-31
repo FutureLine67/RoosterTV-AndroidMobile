@@ -210,7 +210,7 @@ internal actual fun ConnectLanPairingPanel(controller: ConnectController) {
             title = { Text("Find TV by local address") },
             text = {
                 OutlinedTextField(address, { if (it.length <= 15) findAddress = it },
-                    label = { Text("TV local IP address") }, singleLine = true)
+                    label = { Text("TV local IP address (port is automatic)") }, singleLine = true)
             },
             confirmButton = {
                 TextButton(enabled = address.isNotBlank() && !busy, onClick = {
